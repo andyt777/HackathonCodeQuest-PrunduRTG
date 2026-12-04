@@ -1,9 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRef, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
-import Animated, { FadeInUp, FadeOutUp, ZoomIn } from 'react-native-reanimated';
+import Animated, { ZoomIn } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { queryKeys, useDecideProposal, useProposals } from '@/api/hooks';
@@ -13,6 +14,7 @@ import { CARD_H, CARD_RADIUS, CARD_W, ProposalFront } from '@/components/approva
 import { HangingCard, STACK_STEP, THREAD, type HangingCardHandle } from '@/components/approvals/HangingCard';
 import { Button } from '@/components/Button';
 import { Spider } from '@/components/mascot/Spider';
+import { useToast } from '@/components/Toast';
 import { colors, spacing, typography } from '@/theme';
 
 /** Height of the spider above the thread's anchor point. */
@@ -41,17 +43,22 @@ export default function ApprovalsScreen() {
   const [approved, setApproved] = useState<Approved[]>([]);
   const [intro, setIntro] = useState<'drop' | 'promote'>('drop');
   const [hint, setHint] = useState<keyof typeof HINTS>('idle');
-  const [toast, setToast] = useState<{ key: number; text: string; icon: 'checkmark' | 'arrow-undo' } | null>(null);
+  const toast = useToast();
+  const { sent } = useLocalSearchParams<{ sent?: string }>();
   const [layout, setLayout] = useState({ trayY: 0, stageY: 0, width: 0 });
 
   const queue = (data ?? []).filter((p) => !decided.includes(p.id));
   const top = queue[0];
 
-  const showToast = (text: string, icon: 'checkmark' | 'arrow-undo') => {
-    const key = Date.now();
-    setToast({ key, text, icon });
-    setTimeout(() => setToast((t) => (t?.key === key ? null : t)), 2200);
-  };
+  const showToast = toast.show;
+
+  // Arrived from the Dosar with a freshly sealed letter.
+  useEffect(() => {
+    const n = Number(sent);
+    if (!n) return;
+    showToast(`Dispecerul a propus ${n} ${n === 1 ? 'atribuire' : 'atribuiri'}`, 'sparkles-outline');
+    router.setParams({ sent: undefined });
+  }, [sent, showToast]);
 
   const finish = (p: DispatchProposal, decision: 'approve' | 'reject') => {
     setDecided((d) => [...d, p.id]);
@@ -80,7 +87,9 @@ export default function ApprovalsScreen() {
     setDecided([]);
     setApproved([]);
     setIntro('drop');
-    qc.invalidateQueries({ queryKey: queryKeys.proposals });
+    for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats]) {
+      qc.invalidateQueries({ queryKey: key });
+    }
   };
 
   // Tray centre relative to the thread anchor, so an approved card can fly into it.
@@ -204,12 +213,7 @@ export default function ApprovalsScreen() {
         </View>
       )}
 
-      {toast && (
-        <Animated.View key={toast.key} entering={FadeInUp.springify()} exiting={FadeOutUp} style={styles.toast}>
-          <Ionicons name={toast.icon} size={15} color={colors.text} />
-          <Text style={styles.toastText}>{toast.text}</Text>
-        </Animated.View>
-      )}
+      {toast.element}
     </SafeAreaView>
   );
 }
@@ -318,19 +322,4 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.1)',
   },
   roundGold: { backgroundColor: colors.gold, borderWidth: 0 },
-  toast: {
-    position: 'absolute',
-    top: 54,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: colors.cardElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  toastText: { color: colors.text, fontSize: 13, fontWeight: '500' },
 });
