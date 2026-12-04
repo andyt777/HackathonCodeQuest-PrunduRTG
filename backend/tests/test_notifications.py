@@ -1,6 +1,7 @@
 """Notifications (criterion 9): who is told what, role-adapted bodies, read receipts,
 privacy of the bodies, push only after commit, deadline warnings, device revocation."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -8,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy import select, update
 
 from app.auth.models import Device
+from app.core import events
 from app.core.db import SessionLocal
 from app.notifications import service as notifications
 from app.notifications.models import Notification
@@ -47,15 +49,18 @@ async def subtask_due(client: AsyncClient, team: dict, parent: dict, assignee: d
     return resp.json()
 
 
-def drain(conn) -> list[dict]:
+async def drain(conn) -> list[dict]:
+    # Pushes leave from an after-commit task: let the event loop run it first.
+    for _ in range(20):
+        await asyncio.sleep(0)
     out = []
     while not conn.queue.empty():
         out.append(conn.queue.get_nowait())
     return out
 
 
-def pushed(conn, kind: str = "notification.new") -> list[dict]:
-    return [m for m in drain(conn) if isinstance(m, dict) and m.get("type") == kind]
+async def pushed(conn, kind: str = "notification.new") -> list[dict]:
+    return [m for m in await drain(conn) if isinstance(m, dict) and m.get("type") == kind]
 
 
 async def test_chain_is_notified_with_role_messages_and_receipts(client: AsyncClient):
@@ -63,29 +68,29 @@ async def test_chain_is_notified_with_role_messages_and_receipts(client: AsyncCl
     conns = {k: hub.register(uid(team[k]), uuid.uuid4()) for k in NAMES}
     try:
         parent = await create_group_task(client, team)
-        assert [n["notification"]["body"] for n in pushed(conns["ana"])] == ["Ai primit un task nou de la Maria"]
+        assert [n["notification"]["body"] for n in await pushed(conns["ana"])] == ["Ai primit un task nou de la Maria"]
 
         s1 = await create_subtask(client, team, parent, team["mihai"])
         s2 = await create_subtask(client, team, parent, team["ioana"])
-        got = pushed(conns["mihai"])
+        got = await pushed(conns["mihai"])
         assert len(got) == 1 and got[0]["notification"]["type"] == "task.assigned"
         assert got[0]["notification"]["task_id"] == s1["id"]
         assert got[0]["notification"]["actor"]["name"] == "Ana Popescu"
 
         await move(client, team["mihai"], s1, "acceptat")
-        assert [n["notification"]["body"] for n in pushed(conns["ana"])] == ["Mihai a acceptat taskul delegat de tine"]
+        assert [n["notification"]["body"] for n in await pushed(conns["ana"])] == ["Mihai a acceptat taskul delegat de tine"]
         await move(client, team["mihai"], s1, "in_lucru")
-        assert pushed(conns["ana"]) == []  # starting work is not news
+        assert await pushed(conns["ana"]) == []  # starting work is not news
         await move(client, team["mihai"], s1, "in_revizuire", result=encrypted_note())
         # Ana is both the delegator and the group leader: one notification, not two.
-        assert [n["notification"]["body"] for n in pushed(conns["ana"])] == ["Mihai a trimis rezultatul la revizuire"]
+        assert [n["notification"]["body"] for n in await pushed(conns["ana"])] == ["Mihai a trimis rezultatul la revizuire"]
 
         await move(client, team["ana"], s1, "finalizat")
-        mihai_new = pushed(conns["mihai"])
+        mihai_new = await pushed(conns["mihai"])
         assert [(n["notification"]["type"], n["notification"]["body"]) for n in mihai_new] == [
             ("task.approved", "Taskul tău a fost aprobat de Ana")
         ]
-        assert pushed(conns["ana"]) == []  # the approver is not pushed their own action
+        assert await pushed(conns["ana"]) == []  # the approver is not pushed their own action
 
         # ...but keeps a copy, already read, carrying the read receipts.
         ana_copy = next(n for n in await inbox(client, team["ana"]) if n["task_id"] == s1["id"] and n["type"] == "task.completed")
@@ -97,7 +102,7 @@ async def test_chain_is_notified_with_role_messages_and_receipts(client: AsyncCl
         mine = next(n for n in await inbox(client, team["mihai"]) if n["type"] == "task.approved")
         assert mine["receipts"] is None
         assert (await client.post(f"/notifications/{mine['id']}/read", headers=team["mihai"]["headers"])).status_code == 204
-        receipt = pushed(conns["ana"], "notification.receipt")
+        receipt = await pushed(conns["ana"], "notification.receipt")
         assert len(receipt) == 1 and receipt[0]["user_id"] == team["mihai"]["user_id"]
         ana_copy = next(n for n in await inbox(client, team["ana"]) if n["id"] == ana_copy["id"])
         assert ana_copy["receipts"][0]["read_at"] is not None
@@ -105,10 +110,10 @@ async def test_chain_is_notified_with_role_messages_and_receipts(client: AsyncCl
         # Last subtask approved -> the parent closes and the whole tree hears about it.
         for status in ("acceptat", "in_lucru", "in_revizuire"):
             await move(client, team["ioana"], s2, status)
-        drain(conns["ana"])
+        await drain(conns["ana"])
         await move(client, team["ana"], s2, "finalizat")
         for key in ("maria", "mihai", "ioana"):
-            types = [n["notification"]["type"] for n in pushed(conns[key])]
+            types = [n["notification"]["type"] for n in await pushed(conns[key])]
             assert "task.parent_completed" in types, (key, types)
         maria_copy = next(n for n in await inbox(client, team["maria"]) if n["type"] == "task.parent_completed")
         assert maria_copy["task_id"] == parent["id"] and maria_copy["actor"] is None
@@ -181,20 +186,20 @@ async def test_push_leaves_only_after_commit(client: AsyncClient):
         async with SessionLocal() as s:
             task = await s.get(Task, uuid.UUID(parent["id"]))
             ana = await s.get(User, uid(team["ana"]))
-            await notifications.emit(s, "task.assigned", task, ana, target_id=uid(team["mihai"]))
-            assert drain(conn) == []
+            await events.emit(s, "task.assigned", task_id=task.id, actor_id=ana.id, target_ids=[uid(team["mihai"])])
+            assert await drain(conn) == []
             await s.rollback()
-        assert drain(conn) == []
+        assert await drain(conn) == []
         async with SessionLocal() as s:
             assert await s.scalar(select(Notification).where(Notification.user_id == uid(team["mihai"]))) is None
 
         async with SessionLocal() as s:
             task = await s.get(Task, uuid.UUID(parent["id"]))
             ana = await s.get(User, uid(team["ana"]))
-            await notifications.emit(s, "task.assigned", task, ana, target_id=uid(team["mihai"]))
-            assert drain(conn) == []
+            await events.emit(s, "task.assigned", task_id=task.id, actor_id=ana.id, target_ids=[uid(team["mihai"])])
+            assert await drain(conn) == []
             await s.commit()
-        assert [m["notification"]["body"] for m in drain(conn)] == ["Ai primit un task nou de la Ana"]
+        assert [m["notification"]["body"] for m in await drain(conn)] == ["Ai primit un task nou de la Ana"]
     finally:
         hub.unregister(conn)
 
@@ -207,8 +212,11 @@ async def test_agents_and_inactive_users_get_nothing(client: AsyncClient):
         maria = await s.get(User, uid(team["maria"]))
         await s.execute(update(User).where(User.id == uid(team["mihai"])).values(type="agent", role="agent"))
         await s.execute(update(User).where(User.id == uid(team["ioana"])).values(status="quarantined"))
-        rows = await notifications.emit(s, "task.assigned", task, maria, target_id=uid(team["mihai"]))
-        rows += await notifications.emit(s, "task.assigned", task, maria, target_id=uid(team["ioana"]))
+        ev = await events.emit(
+            s, "task.assigned", task_id=task.id, actor_id=maria.id, target_ids=[uid(team["mihai"]), uid(team["ioana"])]
+        )
+        await s.flush()
+        rows = (await s.scalars(select(Notification).where(Notification.event_id == ev.id))).all()
         await s.rollback()
     assert rows == []
 
@@ -249,11 +257,11 @@ async def test_revoking_a_device_notifies_owner_and_cuts_its_socket(client: Asyn
     try:
         resp = await client.post(f"/devices/{mihai['device_id']}/revoke", headers=manager["headers"])
         assert resp.status_code == 200, resp.text
-        messages = drain(conn)
+        messages = await drain(conn)
         assert messages[-1] == (CLOSE, 4401)
         assert {"type": "device.revoked", "device_id": mihai["device_id"], "message": "Acces revocat de liderul grupului."} in messages
         assert any(m.get("type") == "notification.new" for m in messages if isinstance(m, dict))
-        assert (CLOSE, 4401) not in drain(other)
+        assert (CLOSE, 4401) not in await drain(other)
     finally:
         hub.unregister(conn)
         hub.unregister(other)

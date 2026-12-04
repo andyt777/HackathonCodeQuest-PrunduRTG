@@ -185,7 +185,7 @@ Echipa folosește aceleași noduri (`GET /graph`), plus `GET /tasks?view=overdue
 | `task.deadline_warning` | executanții activi („Termenul taskului tău e în mai puțin de 24 de ore” / „Termen depășit”) și cine le-a delegat; o singură dată pe task. Verificare la `DEADLINE_SCAN_MINUTES`. |
 | `device.revoked` | proprietarul dispozitivului; dispozitivul revocat primește și `{ "type": "device.revoked", "device_id" }` pe WS, apoi conexiunea se închide cu codul 4401 |
 
-Agenții și utilizatorii inactivi nu primesc notificări. Pentru alte module: `await notifications.emit(session, event, task, actor, target_id=…, seal_verified=…)` în aceeași tranzacție cu acțiunea; push-ul pleacă doar după `commit`.
+Agenții și utilizatorii inactivi nu primesc notificări. Celelalte module **nu** apelează notificările: emit evenimente (`app/core/events.py`, secțiunea de la final), iar `app/notifications/listeners.py` le transformă în rânduri (în aceeași tranzacție) și în push pe WebSocket (după `commit`). `seal_verified=True` în `data` aprinde „sigiliul verificat”. `task.started`, `task.sent_back`, `task.cancelled`, `task.withdrawn`, `task.rekeyed`, `skill.changed` nu au încă notificare (aplicația nu are tip pentru ele).
 
 ### `WS /ws`
 1. Conectare la `wss://…/ws`. Token-ul: antetul `Authorization: Bearer <access>` **sau** primul mesaj `{ "type": "auth", "token": "<access>" }` în maximum 10 s (nu în URL: ar ajunge în loguri).

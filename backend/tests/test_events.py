@@ -28,7 +28,9 @@ def recorded():
         after.append(ev)
 
     yield in_tx, after
-    events.clear_handlers()
+    # Remove only this fixture's handlers: the notifications listeners stay registered.
+    events._in_tx.remove(_in)
+    events._after.remove(_after)
 
 
 async def settle():

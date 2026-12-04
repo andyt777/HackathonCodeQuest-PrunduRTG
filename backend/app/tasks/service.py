@@ -15,7 +15,6 @@ from app.core.config import get_settings
 from app.core.deps import Principal, require
 from app.core.errors import AppError, Conflict
 from app.groups.models import Group, GroupMember
-from app.notifications import service as notifications
 from app.skills import service as skills
 from app.skills.models import Skill
 from app.tasks.models import CLASSIFICATION_RANK, Task, TaskAssignment, TaskKeyEnvelope
@@ -47,14 +46,6 @@ STATUS_EVENTS: dict[tuple[str, str], str] = {
     ("in_revizuire", "finalizat"): "task.approved",
     ("in_revizuire", "in_lucru"): "task.sent_back",
     **{(s, "anulat"): "task.cancelled" for s in ("nou", "acceptat", "in_lucru", "in_revizuire", "refuzat")},
-}
-
-# New status -> notification event (spec §8). Others (start, rework, cancel) notify nobody yet.
-NOTIFIED = {
-    "acceptat": "task.accepted",
-    "refuzat": "task.refused",
-    "in_revizuire": "task.submitted",
-    "finalizat": "task.completed",
 }
 
 STATUS_ERRORS = {
@@ -261,7 +252,6 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
     )
     if assignee_id != user.id:
         await events.emit(session, "task.assigned", task_id=task.id, actor_id=user.id, target_ids=[assignee_id])
-        await notifications.emit(session, "task.assigned", task, user, target_id=assignee_id)
     await session.commit()
     return task
 
@@ -314,7 +304,6 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
         session, "task.assigned", task_id=sub.id, actor_id=user.id, target_ids=[body.assignee_id],
         parent_id=str(parent.id),
     )
-    await notifications.emit(session, "task.assigned", sub, user, target_id=body.assignee_id)
     await session.commit()
     return sub
 
@@ -403,14 +392,9 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
             seal_verified=sig["signed"], **{"from": previous, "to": body.status},
         )
     if body.status == "finalizat":
-        # "sigiliu verificat" on the completion notification = the approval was signed and verified.
         await events.emit(
             session, "task.completed", task_id=task.id, actor_id=principal.user.id, seal_verified=sig["signed"]
         )
-    event = NOTIFIED.get(body.status)
-    if event is not None:
-        # seal_verified becomes True once the action's Ed25519 signature is checked (E7).
-        await notifications.emit(session, event, task, principal.user, seal_verified=sig["signed"])
     if body.status == "anulat":
         await _cascade_cancel(session, task)
     if body.status in FINAL and task.parent_id is not None:
@@ -460,7 +444,6 @@ async def _maybe_close_parent(session: AsyncSession, parent_id: uuid.UUID) -> No
         resource_id=parent.id, payload={"from": previous, "subtasks_done": done_children},
     )
     await events.emit(session, "task.parent_completed", task_id=parent.id, subtasks_done=done_children)
-    await notifications.emit(session, "task.parent_completed", parent, None)
 
 
 async def progress(session: AsyncSession, task_id: uuid.UUID) -> tuple[int, int]:

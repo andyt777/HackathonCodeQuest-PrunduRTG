@@ -26,6 +26,7 @@ from app.groups.router import router as groups_router
 from app.skills.router import router as skills_router
 from app.tasks.router import router as tasks_router
 from app.meetings.router import router as meetings_router
+from app.notifications import listeners as _notification_listeners  # noqa: F401 – registers event handlers
 from app.notifications.router import router as notifications_router
 from app.notifications.scheduler import deadline_loop
 from app.realtime.router import router as realtime_router
