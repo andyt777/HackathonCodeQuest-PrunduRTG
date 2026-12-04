@@ -18,6 +18,9 @@ dist/
 web-build/
 *.tsbuildinfo
 
+# Private presentation notes (kept locally, never pushed)
+docs/etape/
+
 # Runtime data
 backups/*
 !backups/.gitkeep
