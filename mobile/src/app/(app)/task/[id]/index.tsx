@@ -25,7 +25,7 @@ type Performable = Exclude<TaskAction, 'delegate' | 'split'>;
 const ACTION_LABEL: Record<TaskAction, string> = {
   accept: 'Acceptă',
   refuse: 'Refuză',
-  submit: 'Trimite la revizuire',
+  submit: 'La revizuire',
   approve: 'Aprobă',
   reject: 'Respinge',
   delegate: 'Deleagă',

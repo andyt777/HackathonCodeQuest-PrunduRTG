@@ -247,3 +247,6 @@ export type AppNotification = {
 
 /** Server → client push events (WebSocket in E5; an in-memory bus in the mock). */
 export type AppEvent = { type: 'notification.new'; notification: AppNotification };
+
+/** One row of "Împărțire în subtaskuri" (§14.4): the leader splits a task and delegates every part. */
+export type SplitItem = { title: string; category: string; deadline: string; assigneeId: string };

@@ -1,0 +1,204 @@
+# Contractul API cerut de aplicația mobilă
+
+> Pentru echipa de backend. Scris din tipurile aplicației (`mobile/src/api/types.ts`) și interfața
+> `ApiClient` (`mobile/src/api/client.ts`). Aplicația rulează azi pe un client **mock** cu aceleași
+> semnături; fiecare endpoint de mai jos trece pe serverul real în momentul în care există.
+>
+> Stare: ✅ există în E1 · 🟡 există, dar aplicația are nevoie de câmpuri în plus · ⬜ lipsește
+> (etapa din spec §17 în paranteză) · 🆕 nu e în spec §16, îl propunem.
+
+## Convenții
+
+- JSON în **snake_case** (implicit în FastAPI/Pydantic). Aplicația convertește în camelCase într-un singur strat (`mobile/src/api/http.ts`, de scris la integrare).
+- Date calendaristice în ISO 8601 UTC. ID-uri UUID ca șir.
+- Binare (chei, ciphertext, nonce, semnături) în **base64 standard**, ca în E1.
+- Erorile urmează formatul din E1 (`app/core/errors.py`). Aplicația afișează **exact** `detail`, deci mesajul trebuie să fie în română și fără detalii interne. Exemplu: „Nu poți delega cuiva care a primit deja taskul”.
+- **Conținutul taskurilor nu circulă niciodată în clar.** Titlul, descrierea, nota de predare, rezultatul și comentariile vin ca `encrypted_*` + `nonce_*`, iar aplicația decriptează local cu `task_key` (E2). Notificările au corp **generic** (fără titlu); titlul se decriptează pe telefon din `task_id`.
+- Acțiunile sensibile (creare, delegare, acceptare, aprobare, finalizare) trimit `signature` Ed25519 peste `payload_hash` (E7). Până atunci câmpul poate lipsi.
+
+---
+
+## 1. Autentificare și utilizator (E1)
+
+| Endpoint | Stare | Ce folosește aplicația |
+|---|---|---|
+| `POST /auth/register` | ✅ | Cheile publice și backup-ul vin din modulul de criptare (E2). |
+| `POST /auth/login` | ✅ | `device` = nume + model (din `expo-device`). |
+| `POST /auth/refresh` · `POST /auth/logout` | ✅ | Refresh rotit, ținut în `expo-secure-store`. |
+| `GET /users/me` | ✅ | `id`, `type`, `name`, `role`, `clearance`. Inițialele le calculează aplicația. |
+| `GET /users/me/key-backup` · `GET /users/{id}/public-keys` | ✅ | Folosite de E2 (recuperare chei, key pinning). |
+| `GET /devices` · `POST /devices/{id}/revoke` | ✅ | Ecranul Dispozitive. |
+| `GET /audit/verify` | ✅ | Ecranul Setări / Jurnal. |
+
+---
+
+## 2. Taskuri (E3)
+
+### `GET /tasks?view=mine|delegated|group|overdue` ⬜ (E3)
+Folosit de: Taskuri (filtre), Pânza (selectorul de task), Echipă (întârziate), Acasă.
+
+```json
+[{
+  "id": "…", "parent_id": null, "group_id": "…", "group_name": "Juridic", "creator_id": "…",
+  "status": "nou|acceptat|in_lucru|in_revizuire|finalizat|refuzat|anulat",
+  "priority": "scazuta|normala|ridicata|urgenta",
+  "classification": "nesecret|confidential|secret",
+  "deadline": "2026-12-10T12:00:00Z",
+  "encrypted_title": "base64", "nonce_title": "base64", "key_version": 1,
+  "delegation_count": 2, "delegation_limit": 3,
+  "circle_size": 4,
+  "subtasks": { "total": 4, "done": 1 },
+  "source": "manual|scrib|spider|template|dispatcher",
+  "is_synthetic": true,
+  "chain": [ /* vezi ChainNode */ ]
+}]
+```
+
+**ChainNode** (lanțul de delegare, criteriul 8), aceeași formă și în `GET /tasks/{id}/chain`:
+```json
+{ "user": { "id": "…", "type": "human|agent", "name": "Mihai Ionescu", "role": "member", "clearance": "secret" },
+  "delegated_by_id": "…|null", "status": "creator|pending|accepted|refused|withdrawn",
+  "via_group_name": "Juridic|null", "at": "2026-12-03T09:12:00Z" }
+```
+Ordinea: cronologică. Primul nod e creatorul (`delegated_by_id: null`). Ramificațiile („X → Y → Z și T”) reies din `delegated_by_id`.
+
+### `GET /tasks/{id}` ⬜ (E3)
+Folosit de: Detaliu task.
+
+```json
+{
+  "task": { /* ca mai sus */ },
+  "encrypted_description": "base64", "nonce_description": "base64",
+  "handoff_notes": { "<user_id destinatar>": { "ciphertext": "base64", "nonce": "base64" } },
+  "subtasks": [ /* TaskSummary */ ],
+  "circle": {
+    "key_version": 2,
+    "key_holders": ["user_id", "…"],
+    "former_holders": ["user_id"],
+    "closed": true
+  },
+  "allowed_actions": ["accept", "refuse", "submit", "approve", "reject", "delegate", "split"]
+}
+```
+- `allowed_actions` e rezultatul lui `authorize()` pentru utilizatorul curent. Aplicația arată **doar** aceste butoane și nu decide nimic singură.
+- `circle.former_holders` = intermediarii care au pierdut cheia la „închiderea cercului”.
+- Comutatorul „Serverul vede” afișează câmpurile `encrypted_*`, `nonce_*` și `key_version` exact cum vin.
+
+### Acțiuni pe task ⬜ (E3/E4)
+| Endpoint | Corp | Efecte cerute de aplicație |
+|---|---|---|
+| `POST /tasks/{id}/accept` | `{ signature? }` | notifică cine a delegat |
+| `POST /tasks/{id}/refuse` | `{ reason, signature? }` | `reason` obligatoriu → 422 cu mesaj RO; notifică delegatorul |
+| `POST /tasks/{id}/submit` | `{ encrypted_result?, nonce?, signature? }` | status `in_revizuire`; notifică delegatorul și liderul. Nu e permis pe taskuri cu subtaskuri. |
+| `POST /tasks/{id}/approve` | `{ signature? }` | `finalizat`, `key_version+1` (rekey); **dacă toate subtaskurile părintelui sunt finalizate, părintele trece automat în `finalizat`** |
+| `POST /tasks/{id}/reject` 🆕 | `{ reason? }` | înapoi în `in_lucru` (spec are doar `PATCH /tasks/{id}/status`) |
+
+Răspuns comun (🆕, ca aplicația să anunțe închiderea automată):
+```json
+{ "message": "Aprobat · cercul s-a închis", "parent_closed": { "id": "…" } }
+```
+
+### `POST /tasks` și `POST /tasks/{id}/subtasks` ⬜ (E3)
+- **Task nou** (formularul care urcă de jos): `parent_id?`, `encrypted_title`, `encrypted_description`, `nonces`, `deadline`, `priority`, `classification`, `category_skill`, plus envelope-ul creatorului. Validări pe server: termen ≤ părinte, clasificare ≥ părinte (mesaje RO).
+- **Împărțire**: `items: [{ encrypted_title, nonce, category_skill, deadline, assignee_user_id, envelope }]`. Creează subtaskurile **și** le deleagă (un singur apel = „Creează și deleagă tot”). Răspuns `{ "created": 2 }`.
+
+---
+
+## 3. Dosarul și Dispecerul (E4)
+
+Dosarul liderului = taskurile create, dar încă nedelegate.
+
+| Endpoint | Stare | Note |
+|---|---|---|
+| `GET /tasks?view=folder` | 🆕 | taskuri ale liderului fără assignment activ; `returned: true` dacă au fost respinse în Aprobări |
+| `GET /tasks/{id}/delegation-candidates` | ⬜ (E4) | vezi forma mai jos |
+| `POST /dispatch/letters` | 🆕 | `{ task_ids: [] }` → Dispecerul (determinist) face câte o propunere pe task |
+| `GET /dispatch/proposals` | 🆕 | propunerile în așteptare (ecranul Aprobări) |
+| `POST /dispatch/proposals/{id}/approve` | 🆕 | = delegare către `best` (envelope + semnătură) |
+| `POST /dispatch/proposals/{id}/reject` | 🆕 | taskul se întoarce în dosar (`returned: true`) |
+| `POST /tasks/{id}/delegate` | ⬜ (E4) | delegare directă (tragi un task pe un nod din Pânza) |
+
+**Candidat** (aceeași formă în `delegation-candidates` și în propuneri):
+```json
+{ "user": { "id": "…", "type": "human", "name": "Mihai Ionescu", "role": "member", "clearance": "secret" },
+  "score": 0.62, "skill_match": 0.67, "load": 1.0, "active_tasks": 4, "approval_rate": 0.92,
+  "already_has_key": true, "circle_delta": 0, "skills": ["Contracte 2", "Litigii 1"],
+  "explanation": "Mihai: Contracte nivel 2, are deja cheia (cerc +0), 4 taskuri active" }
+```
+Propunere: `{ "id", "task": {…}, "best": Candidat, "alternatives": [Candidat], "ineligible": [{ "user", "reason": "clearance insuficient" }], "weights": { "skills": 0.35, "load": 0.25, "approval": 0.2, "has_key": 0.2 }, "status": "pending" }`.
+
+Formula și ponderile sunt cele din spec §7; aplicația afișează scorul defalcat pe fața din spate a cartonașului („De ce Mihai?”).
+
+---
+
+## 4. Pânza și Echipa (E4/E8)
+
+### `GET /graph` (fără `task_id`) ⬜
+```json
+{ "nodes": [{ "user": {…}, "load": 0.5, "active_tasks": 2, "approval_rate": 0.95,
+              "skills": ["Contracte 3"], "fingerprint": "7F3A · 91C2 · E0B4" }],
+  "edges": [{ "from": "user_id", "to": "user_id", "count": 2 }] }
+```
+- `edges` = delegări agregate din `task_assignments` (cine către cine, de câte ori).
+- `fingerprint` = primii 6 octeți SHA-256 peste cheia publică (spec §5).
+- **„verificat” NU vine de la server**: e starea locală a key pinning-ului de pe telefon.
+
+### `GET /graph?task_id=…` ⬜
+Cercul unui task: `{ "classification", "key_version", "key_holders": [], "former_holders": [], "chain": [ChainNode], "delegation_count", "delegation_limit", "closed" }`.
+
+Echipa folosește aceleași noduri (`GET /graph`), plus `GET /tasks?view=overdue` pentru contorul „Întârziate”.
+
+---
+
+## 5. Notificări (E5)
+
+| Endpoint | Stare |
+|---|---|
+| `GET /notifications` | ⬜ |
+| `POST /notifications/{id}/read` | ⬜ |
+| `POST /notifications/read-all` | 🆕 |
+| `WS /ws` (JWT la conectare) | ⬜ |
+
+```json
+{ "id": "…", "event_id": "…", "type": "task.completed", "task_id": "…|null",
+  "actor": { "id": "…", "name": "Ana Popescu", "type": "human", "role": "leader", "clearance": "secret" },
+  "body": "Taskul delegat de tine lui Mihai e finalizat",
+  "created_at": "…", "read_at": null,
+  "seal_verified": true,
+  "receipts": [{ "user": {…}, "read_at": "…|null" }] }
+```
+- `body` e **adaptat rolului destinatarului** (spec §8): „Taskul tău a fost aprobat”, „Taskul delegat de tine lui Mihai e finalizat”, „Un task din grupul tău e finalizat”.
+- `receipts` apare doar pe notificarea celui care a delegat: cine dintre ceilalți destinatari ai aceluiași eveniment a citit-o (confirmare de citire).
+- `seal_verified` = semnătura Ed25519 a acțiunii a fost validată de server („sigiliu verificat”).
+- Tipuri folosite acum: `task.assigned`, `task.accepted`, `task.refused`, `task.submitted`, `task.approved`, `task.completed`, `task.parent_completed`, `task.deadline_warning`, `device.revoked`, `sentinel.alert`.
+- **WS**: mesaj `{ "type": "notification.new", "notification": {…} }`. Aplicația reîmprospătează centrul de notificări, coboară notificarea „pe fir” și, dacă e în fundal, afișează o notificare locală. La reconectare cere `GET /notifications`.
+
+---
+
+## 6. Acasă (E6)
+
+`GET /home` ⬜ (spec §16) trebuie să conțină cel puțin:
+```json
+{ "stats": { "in_folder": 5, "to_approve": 4, "delegated_today": 0 },
+  "activity": [{ "id": "…", "actor": {…}, "text": "a delegat un task lui Mihai", "at": "…" }] }
+```
+`activity` vine din audit. Textul nu conține titluri în clar; titlul îl pune aplicația local dacă are cheia.
+
+---
+
+## 7. Puncte de integrare pentru criptare (E2)
+
+Aplicația are nevoie de un modul `mobile/src/crypto/` (de scris în E2) cu cel puțin:
+
+| Funcție | Unde o folosește UI-ul |
+|---|---|
+| `generateIdentity()` → chei publice + backup criptat cu parola | Înregistrare |
+| `restoreIdentity(password, backup)` | Login pe telefon nou |
+| `openTaskKey(envelope)` → `task_key` | Orice ecran care afișează un task |
+| `decryptField(ciphertext, nonce, taskKey, taskId)` | titluri, descriere, note, rezultat |
+| `sealTask(fields)` → `encrypted_*` + envelope pentru creator | Task nou, Împărțire |
+| `wrapKeyFor(taskKey, recipientPublicKeys)` → envelope | Delegare, Aprobări, Pânza (drag pe nod) |
+| `fingerprint(publicKey)` | Pânza, Echipă, Profil |
+| `sign(payload)` | toate acțiunile sensibile (E7) |
+
+Locul unde se leagă de UI: clientul real (`mobile/src/api/http.ts`) decriptează imediat după `fetch`. Ecranele primesc deja `title` / `description` în clar, exact ca de la mock, așa că **niciun ecran nu trebuie schimbat** când intră E2.

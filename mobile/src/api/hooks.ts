@@ -142,3 +142,24 @@ export function useMarkRead() {
     onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.notifications }),
   });
 }
+
+export function useSuggestAssignees(parentId: string, category: string) {
+  return useQuery({
+    queryKey: ['suggest', parentId, category],
+    queryFn: () => api.suggestAssignees(parentId, category),
+    staleTime: 60_000,
+  });
+}
+
+export function useSplitTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ parentId, items }: { parentId: string; items: Parameters<typeof api.splitTask>[1] }) =>
+      api.splitTask(parentId, items),
+    onSuccess: () => {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb, queryKeys.notifications]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}

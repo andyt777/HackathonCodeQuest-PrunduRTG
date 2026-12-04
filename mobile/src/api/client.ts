@@ -7,11 +7,13 @@ import type {
   ActivityItem,
   AppEvent,
   AppNotification,
+  DispatchCandidate,
   DispatchProposal,
   FolderTask,
   HomeStats,
   NewTaskInput,
   ParentOption,
+  SplitItem,
   TaskAction,
   TaskActionResult,
   TaskCircle,
@@ -59,6 +61,10 @@ export interface ApiClient {
   markAllNotificationsRead(): Promise<void>;
   /** Live events for the signed-in user (WS /ws on the real server). Returns an unsubscribe function. */
   subscribe(listener: (event: AppEvent) => void): () => void;
+  /** Dispatcher candidates for a would-be subtask (deterministic score, best first). */
+  suggestAssignees(parentId: string, category: string): Promise<DispatchCandidate[]>;
+  /** Create the subtasks and delegate each to its assignee (signed + biometric in E7). */
+  splitTask(parentId: string, items: SplitItem[]): Promise<{ created: number }>;
   /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
   sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }
