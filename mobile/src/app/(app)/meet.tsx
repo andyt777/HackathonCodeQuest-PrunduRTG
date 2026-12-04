@@ -33,7 +33,7 @@ const clock = (ms: number) => {
 };
 
 /**
- * Ședință (§11, Scrib): the leader records the meeting; every ~30 s a chunk goes to Scrib and
+ * Ședință (§11, Scrib): the leader records the meeting; every ~15 s a chunk goes to Scrib and
  * comes back transcribed. At the end Scrib proposes tasks; they fall on the spider's threads and
  * the organizer approves (→ a subtask or the Dosar), edits or rejects them.
  */
@@ -277,7 +277,7 @@ function Recording({
         <Waveform level={rec.level} active={rec.isRecording} />
         <Text style={styles.muted}>
           {lines.length} {lines.length === 1 ? 'fragment transcris' : 'fragmente transcrise'}
-          {pending > 0 ? ` · ${pending} în curs` : ''} · câte unul la 30 de secunde
+          {pending > 0 ? ` · ${pending} în curs` : ''} · câte unul la 15 secunde
         </Text>
       </View>
       <ScrollView
@@ -285,7 +285,7 @@ function Recording({
         style={styles.transcript}
         contentContainerStyle={{ gap: 8, padding: spacing.lg }}
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: true })}>
-        {lines.length === 0 && <Text style={styles.small}>Primul fragment apare după aproximativ 30 de secunde.</Text>}
+        {lines.length === 0 && <Text style={styles.small}>Primul fragment apare după aproximativ 15–20 de secunde.</Text>}
         {lines.map((l) => (
           <Animated.View key={l.seq} entering={FadeInDown.springify().damping(18)} style={styles.line}>
             <Text style={styles.lineTime}>{clock(l.startMs)}</Text>
