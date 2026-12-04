@@ -48,6 +48,7 @@ export default function TabsLayout() {
             tabBarIcon: ({ color, size }) => (
               <Ionicons name={tab.icon} size={size} color={String(color)} />
             ),
+            ...((tab.name === 'approvals' || tab.name === 'home') && { headerShown: false }),
             ...(tab.name === 'approvals' && {
               headerShown: false,
               tabBarBadge: pending > 0 ? pending : undefined,

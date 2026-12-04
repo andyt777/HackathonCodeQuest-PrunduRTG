@@ -3,11 +3,23 @@
  * mock implementation can be swapped for the real HTTP client (E1+) in one place.
  */
 import { mockClient } from './mock/client';
-import type { DispatchProposal, TaskSummary } from './types';
+import type {
+  DispatchProposal,
+  FolderTask,
+  HomeStats,
+  NewTaskInput,
+  ParentOption,
+  TaskSummary,
+  UserSummary,
+} from './types';
 
 export type TaskView = 'mine' | 'delegated' | 'group' | 'overdue';
 
 export interface ApiClient {
+  getMe(): Promise<UserSummary>;
+  getHomeStats(): Promise<HomeStats>;
+  /** People and agents of the leader's group (for eligibility hints). */
+  listTeam(): Promise<UserSummary[]>;
   listTasks(view?: TaskView): Promise<TaskSummary[]>;
   getTask(id: string): Promise<TaskSummary>;
   /** Dispatcher proposals waiting for the leader (Aprobări). */
@@ -16,6 +28,14 @@ export interface ApiClient {
   approveProposal(id: string): Promise<void>;
   /** Rejecting sends the task back to the Dosar. */
   rejectProposal(id: string): Promise<void>;
+  /** The leader's Dosar: tasks created but not yet delegated. */
+  listFolder(): Promise<FolderTask[]>;
+  /** Open parent tasks a new subtask can belong to. */
+  listParentOptions(): Promise<ParentOption[]>;
+  /** Server rules (§7): subtask deadline ≤ parent, classification ≥ parent. Errors are in Romanian. */
+  createFolderTask(input: NewTaskInput): Promise<FolderTask>;
+  /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
+  sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }
 
 export { ApiError } from './errors';
