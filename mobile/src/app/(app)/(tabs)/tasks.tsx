@@ -1,146 +1,95 @@
-import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 
-import { formatDeadline, isOverdue } from '@/account/deadlines';
-import { decryptTask, type TaskDto } from '@/account/flows.ts';
-import { CLASSIFICATION_LABEL, STATUS_LABEL, useProfile } from '@/account/profile';
-import { api, errorMessage } from '@/api/client';
+import type { TaskView } from '@/api/client';
+import { useTasks } from '@/api/hooks';
 import { Button } from '@/components/Button';
-import { Chips, ErrorBanner, LockBadge, ProgressLine } from '@/components/ui';
-import { useSession } from '@/store/session';
-import { colors, radius, spacing, typography } from '@/theme';
+import { Spider } from '@/components/mascot/Spider';
+import { TaskCard } from '@/components/TaskCard';
+import { Chip } from '@/components/ui/Chip';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
+import { Screen } from '@/components/ui/Screen';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { Text } from '@/components/ui/Text';
+import { colors, radius, spacing } from '@/theme';
 
-type View_ = 'all' | 'mine' | 'created' | 'group' | 'overdue';
-type Row = TaskDto & { plainTitle: string | null };
-
-const VIEWS: { value: View_; label: string }[] = [
-  { value: 'all', label: 'Toate' },
-  { value: 'mine', label: 'Ale mele' },
-  { value: 'created', label: 'Create de mine' },
-  { value: 'group', label: 'Grup' },
-  { value: 'overdue', label: 'Întârziate' },
+const VIEWS: { key: TaskView; label: string }[] = [
+  { key: 'group', label: 'Grup' },
+  { key: 'mine', label: 'Ale mele' },
+  { key: 'delegated', label: 'Delegate de mine' },
+  { key: 'overdue', label: 'Întârziate' },
 ];
 
+const EMPTY: Record<TaskView, string> = {
+  group: 'Grupul nu are taskuri încă.',
+  mine: 'Nu ai taskuri noi. Creează unul.',
+  delegated: 'Nu ai delegat nimic încă.',
+  overdue: 'Niciun termen depășit. Bravo echipei!',
+};
+
+/** Taskuri (§14.4): filters + list of TaskCards with the delegation chain on top. Kanban comes next. */
 export default function TasksScreen() {
-  const identity = useSession((s) => s.identity);
-  const userId = useSession((s) => s.userId);
-  const profile = useProfile();
-  const [view, setView] = useState<View_>('all');
-  const [rows, setRows] = useState<Row[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = useCallback(async () => {
-    if (!identity || !userId) return;
-    try {
-      const tasks = await api<TaskDto[]>(`/tasks?view=${view}`);
-      // Decrypted in memory only; nothing in clear is written to disk.
-      setRows(
-        tasks.map((t) => {
-          try {
-            return { ...t, plainTitle: decryptTask(t, identity, userId).plainTitle };
-          } catch {
-            return { ...t, plainTitle: null };
-          }
-        }),
-      );
-      setError(null);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  }, [identity, userId, view]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
-
-  const canCreate = profile?.role === 'manager' || profile?.role === 'leader';
+  const [view, setView] = useState<TaskView>('group');
+  const { data, isPending, isError, error, refetch, isRefetching } = useTasks(view);
 
   return (
-    <View style={styles.root}>
-      <View style={styles.filters}>
-        <Chips options={VIEWS} value={view} onChange={(v) => { setRows(null); setView(v); }} />
-      </View>
-      <FlatList
-        data={rows ?? []}
-        keyExtractor={(t) => t.id}
-        contentContainerStyle={styles.list}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            tintColor={colors.accent}
-            onRefresh={async () => {
-              setRefreshing(true);
-              await load();
-              setRefreshing(false);
-            }}
-          />
+    <Screen>
+      <ScreenHeader
+        eyebrow={data ? `${data.length} ${data.length === 1 ? 'task' : 'taskuri'} · criptate E2E` : ' '}
+        title="Taskuri"
+        right={
+<NotificationBell />
         }
-        ListHeaderComponent={<ErrorBanner message={error} />}
-        ListEmptyComponent={
-          rows === null ? (
-            <Text style={styles.muted}>Se încarcă…</Text>
-          ) : (
-            <Text style={styles.muted}>
-              {view === 'overdue' ? 'Nimic întârziat.' : canCreate ? 'Nu ai taskuri aici. Creează unul.' : 'Nu ai taskuri aici.'}
-            </Text>
-          )
-        }
-        renderItem={({ item }) => {
-          const overdue = isOverdue(item.deadline, item.status);
-          const assignee = item.assignments.find((a) => a.status === 'pending' || a.status === 'accepted');
-          return (
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => router.push({ pathname: '/task/[id]', params: { id: item.id } })}
-              style={({ pressed }) => [styles.card, pressed && { opacity: 0.8 }]}>
-              <View style={styles.cardTop}>
-                <LockBadge />
-                <Text style={[styles.status, overdue && { color: colors.danger }]}>
-                  {STATUS_LABEL[item.status] ?? item.status}
-                </Text>
-              </View>
-              <Text style={styles.title} numberOfLines={2}>
-                {item.parent_id ? '↳ ' : ''}
-                {item.plainTitle ?? '🔒 Nu poate fi decriptat pe acest dispozitiv'}
-              </Text>
-              <Text style={styles.meta}>
-                {CLASSIFICATION_LABEL[item.classification]} · termen {formatDeadline(item.deadline)}
-                {assignee ? ` · ${assignee.assignee_name}` : ''}
-              </Text>
-              <ProgressLine done={item.progress.done} total={item.progress.total} />
-            </Pressable>
-          );
-        }}
       />
-      {canCreate ? (
-        <View style={styles.footer}>
-          <Button label="Task nou" onPress={() => router.push('/task/new')} />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.filtersBar}
+        contentContainerStyle={styles.filters}>
+        {VIEWS.map((v) => (
+          <Chip key={v.key} label={v.label} selected={view === v.key} onPress={() => setView(v.key)} />
+        ))}
+      </ScrollView>
+
+      {isPending ? (
+        <View style={styles.list}>
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={styles.skeleton} />
+          ))}
         </View>
-      ) : null}
-    </View>
+      ) : isError ? (
+        <View style={styles.center}>
+          <Spider size={88} mood="worried" />
+          <Text style={styles.message}>{error.message || 'Nu am putut încărca taskurile.'}</Text>
+          <Button label="Reîncearcă" variant="secondary" onPress={() => refetch()} />
+        </View>
+      ) : (
+        <FlatList
+          data={data}
+          keyExtractor={(t) => t.id}
+          contentContainerStyle={styles.list}
+          onRefresh={refetch}
+          refreshing={isRefetching}
+          renderItem={({ item }) => <TaskCard task={item} onPress={() => router.push(`/task/${item.id}`)} />}
+          ListEmptyComponent={
+            <View style={styles.center}>
+              <Spider size={96} mood={view === 'overdue' ? 'happy' : 'idle'} />
+              <Text style={styles.message}>{EMPTY[view]}</Text>
+              {view === 'mine' && <Button label="Task nou" onPress={() => router.push('/task/new')} />}
+            </View>
+          }
+        />
+      )}
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  filters: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-  list: { padding: spacing.lg, gap: spacing.md },
-  muted: { color: colors.textMuted, fontSize: typography.body, textAlign: 'center', paddingVertical: spacing.xl },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    gap: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  cardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  status: { color: colors.accent, fontSize: typography.label, fontWeight: '700' },
-  title: { color: colors.text, fontSize: typography.subtitle, fontWeight: '700' },
-  meta: { color: colors.textMuted, fontSize: typography.label },
-  footer: { padding: spacing.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  filtersBar: { flexGrow: 0, minHeight: 46 },
+  filters: { paddingHorizontal: 18, gap: 6, paddingBottom: spacing.sm, alignItems: 'center' },
+  list: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
+  skeleton: { height: 168, borderRadius: radius.card, backgroundColor: colors.surface, opacity: 0.7 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.md, padding: spacing.xl },
+  message: { color: colors.textMuted, fontSize: 13.5, textAlign: 'center' },
 });

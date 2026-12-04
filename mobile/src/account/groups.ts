@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 import { recipientFromDto, type PublicKeysDto, type Recipient } from '@/account/flows.ts';
-import { api } from '@/api/client';
+import { apiFetch } from '@/api/authClient';
 
 export type GroupMemberDto = {
   user_id: string;
@@ -37,7 +37,7 @@ export function useGroups() {
   const [error, setError] = useState<unknown>(null);
   const reload = useCallback(async () => {
     try {
-      setGroups(await api<GroupDto[]>('/groups'));
+      setGroups(await apiFetch<GroupDto[]>('/groups'));
       setError(null);
     } catch (e) {
       setError(e);
@@ -45,7 +45,7 @@ export function useGroups() {
   }, []);
   useEffect(() => {
     let cancelled = false;
-    api<GroupDto[]>('/groups')
+    apiFetch<GroupDto[]>('/groups')
       .then((g) => !cancelled && setGroups(g))
       .catch((e) => !cancelled && setError(e));
     return () => {
@@ -61,7 +61,7 @@ export function useGroups() {
  * is added together with delegation (E4).
  */
 export async function fetchRecipient(userId: string): Promise<Recipient> {
-  return recipientFromDto(await api<PublicKeysDto>(`/users/${userId}/public-keys`));
+  return recipientFromDto(await apiFetch<PublicKeysDto>(`/users/${userId}/public-keys`));
 }
 
 export const CLEARANCE_RANK = { nesecret: 0, confidential: 1, secret: 2 } as const;

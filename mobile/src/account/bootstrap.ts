@@ -1,4 +1,4 @@
-import { refreshAccessToken } from '@/api/client';
+import { refreshAccessToken } from '@/api/authClient';
 import { ApiError } from '@/api/http.ts';
 import * as secure from '@/store/secure';
 import { useSession } from '@/store/session';

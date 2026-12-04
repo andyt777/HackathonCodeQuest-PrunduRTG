@@ -3,11 +3,11 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 're
 
 import { currentDevice, validateEmail } from '@/account/device';
 import { loginAccount, type AuthStage } from '@/account/flows.ts';
-import { errorMessage, http } from '@/api/client';
+import { errorMessage, http } from '@/api/authClient';
 import { ApiError } from '@/api/http.ts';
 import { AuthProgress } from '@/components/AuthProgress';
 import { Button } from '@/components/Button';
-import { ErrorBanner, Field } from '@/components/ui';
+import { ErrorBanner, Field } from '@/components/forms';
 import { useSession } from '@/store/session';
 import { colors, spacing, typography } from '@/theme';
 

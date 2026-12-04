@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import type { AuthStage } from '@/account/flows.ts';
-import { ProgressBar } from '@/components/ui';
+import { ProgressBar } from '@/components/forms';
 import { colors, spacing, typography } from '@/theme';
 
 const LABELS: Record<AuthStage, string> = {

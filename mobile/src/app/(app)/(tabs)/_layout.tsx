@@ -1,54 +1,29 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
-import { router, Tabs } from 'expo-router';
-import type { ComponentProps } from 'react';
-import { Pressable } from 'react-native';
+import { Tabs } from 'expo-router';
 
+import { useProposals } from '@/api/hooks';
+import { TabBar, type TabItem } from '@/components/ui/TabBar';
 import { colors } from '@/theme';
 
-type IconName = ComponentProps<typeof Ionicons>['name'];
-
-const TABS: { name: string; title: string; icon: IconName }[] = [
-  { name: 'home', title: 'Acasă', icon: 'home-outline' },
-  { name: 'tasks', title: 'Taskuri', icon: 'checkbox-outline' },
-  { name: 'meet', title: 'Ședință', icon: 'mic-outline' },
-  { name: 'panza', title: 'Pânza', icon: 'git-network-outline' },
-  { name: 'team', title: 'Echipă', icon: 'people-outline' },
-];
-
 export default function TabsLayout() {
+  const pending = useProposals().data?.length ?? 0;
+  const items: TabItem[] = [
+    { name: 'home', title: 'Acasă', icon: 'home-outline', iconActive: 'home' },
+    { name: 'tasks', title: 'Taskuri', icon: 'checkbox-outline', iconActive: 'checkbox' },
+    { name: 'approvals', title: 'Aprobări', icon: 'albums-outline', iconActive: 'albums', badge: pending || undefined },
+    { name: 'panza', title: 'Pânza', icon: 'git-network-outline', iconActive: 'git-network' },
+    { name: 'team', title: 'Echipă', icon: 'people-outline', iconActive: 'people' },
+  ];
+
+  // Every tab draws its own ScreenHeader, so the navigator header is off.
   return (
     <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.text,
-        headerTitleStyle: { fontWeight: '700' },
-        tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-        tabBarActiveTintColor: colors.accent,
-        tabBarInactiveTintColor: colors.textMuted,
-        sceneStyle: { backgroundColor: colors.background },
-        headerRight: () => (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Notificări"
-            hitSlop={10}
-            style={{ marginRight: 16 }}
-            onPress={() => router.push('/notifications')}>
-            <Ionicons name="notifications-outline" size={22} color={colors.text} />
-          </Pressable>
-        ),
-      }}>
-      {TABS.map((tab) => (
-        <Tabs.Screen
-          key={tab.name}
-          name={tab.name}
-          options={{
-            title: tab.title,
-            tabBarIcon: ({ color, size }) => (
-              <Ionicons name={tab.icon} size={size} color={String(color)} />
-            ),
-          }}
-        />
+      tabBar={(props) => <TabBar {...props} items={items} />}
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: colors.background } }}>
+      {items.map((t) => (
+        <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />
       ))}
+      {/* Ședința moves to a button on Acasă (leader); the route stays reachable. */}
+      <Tabs.Screen name="meet" options={{ href: null, title: 'Ședință' }} />
     </Tabs>
   );
 }

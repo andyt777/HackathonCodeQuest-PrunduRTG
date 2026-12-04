@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 
-import { api } from '@/api/client';
+import { apiFetch } from '@/api/authClient';
 import { useSession, type Profile } from '@/store/session';
 
 /** Loads /users/me once per session and keeps it in the session store. */
@@ -10,7 +10,7 @@ export function useProfile(): Profile | null {
 
   useEffect(() => {
     if (profile) return;
-    api<Profile>('/users/me').then(setProfile).catch(() => {});
+    apiFetch<Profile>('/users/me').then(setProfile).catch(() => {});
   }, [profile, setProfile]);
 
   return profile;

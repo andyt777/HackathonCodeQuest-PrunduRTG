@@ -13,9 +13,9 @@ import {
 } from '@/account/flows.ts';
 import { CLEARANCE_RANK, fetchRecipient, useGroups } from '@/account/groups';
 import { CLASSIFICATION_LABEL, PRIORITY_LABEL, useProfile } from '@/account/profile';
-import { api, errorMessage } from '@/api/client';
+import { apiFetch, errorMessage } from '@/api/authClient';
 import { Button } from '@/components/Button';
-import { Chips, ErrorBanner, Field, LockBadge, PRIVATE_INPUT } from '@/components/ui';
+import { Chips, ErrorBanner, Field, LockBadge, PRIVATE_INPUT } from '@/components/forms';
 import { useSession } from '@/store/session';
 import { colors, spacing, typography } from '@/theme';
 
@@ -67,7 +67,7 @@ export default function NewTaskScreen() {
         priority,
         deadline: presetToDate(deadline),
       });
-      await api<TaskDto>('/tasks', { method: 'POST', body: { ...payload, group_id: group?.id ?? null } });
+      await apiFetch<TaskDto>('/tasks', { method: 'POST', body: { ...payload, group_id: group?.id ?? null } });
       router.back();
     } catch (e) {
       setError(errorMessage(e));

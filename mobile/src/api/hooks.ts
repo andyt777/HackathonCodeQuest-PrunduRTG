@@ -1,0 +1,165 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api, type TaskView } from './client';
+import type { NewTaskInput } from './types';
+
+export const queryKeys = {
+  tasks: (view: TaskView) => ['tasks', view] as const,
+  task: (id: string) => ['task', id] as const,
+  proposals: ['proposals'] as const,
+  folder: ['folder'] as const,
+  parents: ['parents'] as const,
+  me: ['me'] as const,
+  team: ['team'] as const,
+  teamWeb: ['teamWeb'] as const,
+  circle: (id: string) => ['circle', id] as const,
+  homeStats: ['homeStats'] as const,
+  activity: ['activity'] as const,
+  taskDetail: (id: string) => ['taskDetail', id] as const,
+  notifications: ['notifications'] as const,
+};
+
+export function useTasks(view: TaskView = 'mine') {
+  return useQuery({ queryKey: queryKeys.tasks(view), queryFn: () => api.listTasks(view) });
+}
+
+export function useTask(id: string) {
+  return useQuery({ queryKey: queryKeys.task(id), queryFn: () => api.getTask(id) });
+}
+
+export function useProposals() {
+  return useQuery({ queryKey: queryKeys.proposals, queryFn: () => api.listProposals() });
+}
+
+/** Approve (= delegate) or reject a Dispatcher proposal. */
+export function useDecideProposal() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
+      decision === 'approve' ? api.approveProposal(id) : api.rejectProposal(id),
+    onSettled: () => invalidateDosar(qc),
+  });
+}
+
+/** Everything the Dosar/Aprobări flow touches. */
+function invalidateDosar(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb, queryKeys.activity]) {
+    qc.invalidateQueries({ queryKey: key });
+  }
+}
+
+export function useMe() {
+  return useQuery({ queryKey: queryKeys.me, queryFn: () => api.getMe(), staleTime: Infinity });
+}
+
+export function useTeam() {
+  return useQuery({ queryKey: queryKeys.team, queryFn: () => api.listTeam() });
+}
+
+export function useActivity() {
+  return useQuery({ queryKey: queryKeys.activity, queryFn: () => api.listActivity(3) });
+}
+
+export function useHomeStats() {
+  return useQuery({ queryKey: queryKeys.homeStats, queryFn: () => api.getHomeStats() });
+}
+
+export function useFolder() {
+  return useQuery({ queryKey: queryKeys.folder, queryFn: () => api.listFolder() });
+}
+
+export function useParentOptions() {
+  return useQuery({ queryKey: queryKeys.parents, queryFn: () => api.listParentOptions() });
+}
+
+export function useCreateFolderTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewTaskInput) => api.createFolderTask(input),
+    onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useSendToDispatcher() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskIds: string[]) => api.sendToDispatcher(taskIds),
+    onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useTeamWeb() {
+  return useQuery({ queryKey: queryKeys.teamWeb, queryFn: () => api.getTeamWeb() });
+}
+
+export function useTaskCircle(taskId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.circle(taskId ?? ''),
+    queryFn: () => api.getTaskCircle(taskId!),
+    enabled: !!taskId,
+  });
+}
+
+/** Drag a Dosar task onto a node of the web. */
+export function useDelegateFolderTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, userId }: { taskId: string; userId: string }) => api.delegateFolderTask(taskId, userId),
+    onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useTaskDetail(id: string) {
+  return useQuery({ queryKey: queryKeys.taskDetail(id), queryFn: () => api.getTaskDetail(id) });
+}
+
+/** Accept / refuse / submit / approve / reject: everything that shows tasks is refreshed. */
+export function useTaskAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, reason }: { id: string; action: Parameters<typeof api.performTaskAction>[1]; reason?: string }) =>
+      api.performTaskAction(id, action, reason),
+    onSuccess: () => {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb, queryKeys.notifications]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}
+
+export function useNotifications() {
+  return useQuery({ queryKey: queryKeys.notifications, queryFn: () => api.listNotifications() });
+}
+
+export function useUnreadCount() {
+  return useNotifications().data?.filter((n) => !n.readAt).length ?? 0;
+}
+
+export function useMarkRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string | 'all') => (id === 'all' ? api.markAllNotificationsRead() : api.markNotificationRead(id)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.notifications }),
+  });
+}
+
+export function useSuggestAssignees(parentId: string, category: string) {
+  return useQuery({
+    queryKey: ['suggest', parentId, category],
+    queryFn: () => api.suggestAssignees(parentId, category),
+    staleTime: 60_000,
+  });
+}
+
+export function useSplitTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ parentId, items }: { parentId: string; items: Parameters<typeof api.splitTask>[1] }) =>
+      api.splitTask(parentId, items),
+    onSuccess: () => {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb, queryKeys.notifications]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}
