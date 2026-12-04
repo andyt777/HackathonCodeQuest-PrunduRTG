@@ -2,7 +2,10 @@
  * API client facade. Screens only talk to `api`, never to fetch directly, so the
  * mock implementation can be swapped for the real HTTP client (E1+) in one place.
  */
+import { API_MODE } from '@/config';
+
 import { mockClient } from './mock/client';
+import { realClient } from './real/client';
 import type {
   ActivityItem,
   AppEvent,
@@ -71,4 +74,5 @@ export interface ApiClient {
 
 export { ApiError } from './errors';
 
-export const api: ApiClient = mockClient;
+// Real server by default; EXPO_PUBLIC_API_MODE=mock keeps the synthetic data for UI work.
+export const api: ApiClient = API_MODE === 'mock' ? mockClient : realClient;

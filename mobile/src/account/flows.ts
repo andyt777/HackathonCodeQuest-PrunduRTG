@@ -231,6 +231,8 @@ export type TaskDto = {
   my_envelope: EnvelopeDto | null;
   assignments: AssignmentDto[];
   progress: { done: number; total: number };
+  key_holders: string[];
+  former_holders: string[];
   allowed_actions: string[];
   subtasks: SubtaskSummaryDto[] | null;
 };

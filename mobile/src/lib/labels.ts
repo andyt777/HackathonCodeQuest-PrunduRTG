@@ -40,6 +40,8 @@ const DAY = 24 * HOUR;
 
 /** "în 2 zile", "în 5 h", "întârziat 3 h", "întârziat 2 zile". */
 export function formatDeadline(isoDate: string, now = Date.now()) {
+  // Real tasks may have no deadline (sent as an empty string by the real client).
+  if (!isoDate) return { text: 'fără termen', overdue: false };
   const diff = new Date(isoDate).getTime() - now;
   const abs = Math.abs(diff);
   const amount =
