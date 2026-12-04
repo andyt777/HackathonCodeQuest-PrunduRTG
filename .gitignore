@@ -22,6 +22,7 @@ web-build/
 docs/etape/
 docs/DECIZII.md
 RETEAUA_CLAUDE_CODE*.md
+AGENTS.md
 
 # Runtime data
 backups/*
