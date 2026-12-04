@@ -32,8 +32,8 @@ def _app_role() -> tuple[str, str]:
     password = os.environ.get("APP_DB_PASSWORD", "")
     if not _IDENT.match(role):
         raise RuntimeError("APP_DB_USER must be a simple lowercase identifier")
-    if not password:
-        raise RuntimeError("APP_DB_PASSWORD must be set to run migrations")
+    if not password or "change_me" in password.lower():
+        raise RuntimeError("APP_DB_PASSWORD must be set to a real random value to run migrations")
     return role, password
 
 

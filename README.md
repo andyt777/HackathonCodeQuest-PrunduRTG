@@ -34,10 +34,12 @@ curl http://localhost:8000/health      # {"status":"ok","database":"ok"}
 ```
 Documentația API (OpenAPI): <http://localhost:8000/docs>
 
-Teste (rulează pe o bază separată `<db>_test`, recreată la fiecare rulare):
+Teste (container separat cu unelte de test; rulează pe o bază `<db>_test`, recreată la fiecare rulare):
 ```bash
-docker compose exec api pytest -q
+docker compose run --rm test
 ```
+
+Serviciile: `db` (PostgreSQL), `migrate` (aplică migrările cu rolul owner și se oprește), `api` (rulează doar cu rolul restricționat al aplicației), `backup`.
 
 Secrete obligatorii (vezi `.env.example`): `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` (rolul restricționat al aplicației), `JWT_SECRET` (minim 32 de caractere).
 
