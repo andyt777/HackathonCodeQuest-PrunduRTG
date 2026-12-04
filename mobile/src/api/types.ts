@@ -314,3 +314,14 @@ export type DelegationOptions = {
   delegationCount: number;
   delegationLimit: number;
 };
+
+/** A signed-in phone (§10 Dispozitive). Revoking one wipes its keys at its next request. */
+export type DeviceInfo = {
+  id: string;
+  user: UserSummary;
+  name: string;
+  model: string;
+  status: 'active' | 'revoked';
+  lastSeen: string;
+  isCurrent: boolean;
+};

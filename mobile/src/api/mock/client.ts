@@ -2,6 +2,7 @@ import type { ApiClient } from '../client';
 import { ApiError } from '../errors';
 import type {
   ActivityItem,
+  DeviceInfo,
   DispatchProposal,
   FolderTask,
   TaskAction,
@@ -166,7 +167,26 @@ function seal(text: string, salt: string, extra = 16) {
 const meetingsNeedServer = () =>
   Promise.reject(new ApiError('Ședințele merg doar cu serverul real (pornește aplicația fără modul demo).', 501));
 
+/** Synthetic phones for the Dispozitive screen. */
+let devices: DeviceInfo[] = [
+  { id: 'd-ana', user: users.ana, name: 'Telefonul Anei', model: 'Pixel 8', status: 'active', lastSeen: new Date().toISOString(), isCurrent: true },
+  { id: 'd-mihai', user: users.mihai, name: 'Telefonul lui Mihai', model: 'iPhone 15', status: 'active', lastSeen: new Date(Date.now() - 6 * 60_000).toISOString(), isCurrent: false },
+  { id: 'd-ioana', user: users.ioana, name: 'Telefonul Ioanei', model: 'Galaxy S24', status: 'active', lastSeen: new Date(Date.now() - 3 * 3_600_000).toISOString(), isCurrent: false },
+  { id: 'd-radu-old', user: users.radu, name: 'Telefon vechi', model: 'Galaxy A52', status: 'revoked', lastSeen: new Date(Date.now() - 9 * 86_400_000).toISOString(), isCurrent: false },
+];
+
 export const mockClient: ApiClient = {
+  async listDevices() {
+    return delay(structuredClone(devices));
+  },
+  async revokeDevice(id) {
+    const d = devices.find((x) => x.id === id);
+    if (!d) throw new ApiError('Dispozitivul nu există.', 404);
+    if (d.isCurrent) throw new ApiError('Nu îți poți revoca dispozitivul curent; folosește Deconectare.', 409);
+    devices = devices.map((x) => (x.id === id ? { ...x, status: 'revoked' } : x));
+    return delay(structuredClone(devices.find((x) => x.id === id)!));
+  },
+
   listMeetings: async () => [],
   getMeeting: meetingsNeedServer,
   createMeeting: meetingsNeedServer,

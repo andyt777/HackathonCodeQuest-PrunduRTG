@@ -38,6 +38,7 @@ import type {
   UserSummary,
   WebEdge,
   WebNode,
+  DeviceInfo,
 } from '@/api/types';
 import { subscribe as subscribeLive, toNotifications, type NotificationDto } from '@/api/real/realtime';
 import { useSession } from '@/store/session';
@@ -208,6 +209,17 @@ type RankingDto = {
   weights: { skills: number; load: number; approval: number; has_key: number };
 };
 type ProposalDto = { id: string; task_id: string; status: string; auto: boolean; created_at: string; ranking: RankingDto };
+
+type DeviceDto = { id: string; user_id: string; name: string; model: string; status: string; last_seen: string; is_current: boolean };
+const toDevice = (d: DeviceDto, user: UserSummary): DeviceInfo => ({
+  id: d.id,
+  user,
+  name: d.name,
+  model: d.model,
+  status: d.status === 'revoked' ? 'revoked' : 'active',
+  lastSeen: d.last_seen,
+  isCurrent: d.is_current,
+});
 
 const proposalCache = new Map<string, ProposalDto>();
 const listeners = new Set<(e: AppEvent) => void>();
@@ -614,6 +626,16 @@ export const realClient: ApiClient = {
       delegationLimit: c.delegation_limit,
       closed: c.closed,
     } satisfies TaskCircle;
+  },
+
+  // --- Dispozitive (E1 endpoints) ---
+  async listDevices() {
+    const list = await apiFetch<DeviceDto[]>('/devices');
+    return Promise.all(list.map(async (d) => toDevice(d, await userById(d.user_id))));
+  },
+  async revokeDevice(id) {
+    const d = await apiFetch<DeviceDto>(`/devices/${id}/revoke`, { method: 'POST' });
+    return toDevice(d, await userById(d.user_id));
   },
 
   // --- Delegare screen: the Dispatcher's ranking + delegation, on top of E4 (delegateTo wraps the key) ---

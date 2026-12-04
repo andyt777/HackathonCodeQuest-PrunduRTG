@@ -221,3 +221,16 @@ export function useDelegateTask(taskId: string) {
     },
   });
 }
+
+export function useDevices() {
+  return useQuery({ queryKey: ['devices'], queryFn: () => api.listDevices() });
+}
+
+export function useRevokeDevice() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { log: () => 'Dispozitiv revocat' },
+    mutationFn: (id: string) => api.revokeDevice(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['devices'] }),
+  });
+}
