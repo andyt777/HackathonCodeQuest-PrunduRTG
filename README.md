@@ -21,8 +21,8 @@ Fiecare task e criptat **pe telefon** (AES-256-GCM, schimb de chei hibrid post-c
 | 6 | Grupuri + creare task (titlu, descriere, termen) | 5 | `backend/app/groups/`, `backend/app/tasks/service.py`, ecranele Echipă și Dosar / Task nou | ✔ |
 | 7 | Delegare: max 3, nu către cine l-a primit deja | 5 | `backend/app/tasks/delegation.py`, Dispecerul `backend/app/dispatch/`, teste `backend/tests/test_delegation.py` | ✔ |
 | 8 | Lanțul de delegare vizual (X → Y → Z și T), deasupra cardului | 10 | `mobile/src/components/DelegationChain.tsx`, `TaskCard.tsx`, Pânza (`mobile/src/components/panza/`, `GET /graph`) | ✔ |
-| 9 | Notificarea participanților la finalizare | 10 | `backend/app/notifications/`, WebSocket `backend/app/realtime/`, `mobile/src/api/real/realtime.ts` | ✔ |
-| 10 | Logging / audit **local și pe server** | 5 | server: `backend/app/audit/` + `GET /audit/verify` · local: jurnalul criptat pe telefon | server ✔ · local în lucru |
+| 9 | Notificarea participanților la finalizare | 10 | `backend/app/notifications/` (mesaje pe rol, tot lanțul), WebSocket `backend/app/realtime/`, `mobile/src/api/real/realtime.ts` | ✔ |
+| 10 | Logging / audit **local și pe server** | 5 | server: `backend/app/audit/` (lanț de hash-uri) + `GET /audit/verify` · local: jurnalul criptat pe telefon `mobile/src/log/localLog.ts` + ecranul Jurnal `mobile/src/app/(app)/journal.tsx` | ✔ |
 | 11 | Criptare end-to-end ≥ 128 biți | 20 | `mobile/src/crypto/` (256 biți, hibrid post-cuantic), `mobile/src/account/flows.ts`, închiderea cercului (`tasks/delegation.py`, `rekey`), `scripts/show_db.sh` | ✔ |
 | 12 | Prezentare + versionare | 20 | istoric git pe branch-uri `feat/*`, README, `docs/` | ✔ |
 | bonus | Ierarhie lider/membri, subtaskuri, **închiderea automată a părintelui**, cross-platform | – | `backend/app/tasks/service.py` (`create_subtask`, `_maybe_close_parent`), Expo (Android + iOS) | ✔ |
@@ -32,7 +32,7 @@ Fiecare task e criptat **pe telefon** (AES-256-GCM, schimb de chei hibrid post-c
 - **Criptare care devine instrument de management:** cercul celor care au cheia e afișat, minimizat la delegare și închis la final.
 - **Post-cuantic:** cheia fiecărui task e împachetată cu ECDH P-256 **și** ML-KEM-768 (FIPS 203) – rezistă dacă oricare dintre ele rezistă.
 - **Serverul nu e de încredere:** nu are nicio cheie de task, iar telefonul verifică local orice decizie automată a serverului care ar muta o cheie.
-- **AI-ul muncește, nu decide:** Scrib transformă ședințele în propuneri de taskuri, dar atribuirea (Dispecerul) și accesul (`authorize()`) sunt deterministe, explicabile și auditate.
+- **AI-ul muncește, nu decide:** Scrib (ecranul Ședință) transformă ședințele în propuneri de taskuri, dar atribuirea (Dispecerul) și accesul (`authorize()`) sunt deterministe, explicabile și auditate.
 
 ## Arhitectură pe scurt
 
