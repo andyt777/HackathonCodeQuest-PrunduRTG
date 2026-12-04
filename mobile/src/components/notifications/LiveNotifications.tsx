@@ -22,7 +22,7 @@ import { queryKeys, useMarkRead, useTasks } from '@/api/hooks';
 import type { AppNotification } from '@/api/types';
 import { Spider } from '@/components/mascot/Spider';
 import { Text } from '@/components/ui/Text';
-import { localNotify } from '@/lib/localNotifications';
+import { localNotify, prepareNotifications } from '@/lib/localNotifications';
 import { colors, radius } from '@/theme';
 
 import { NOTIFICATION_META } from './meta';
@@ -36,6 +36,10 @@ const THREAD = 38;
  * the notice on the spider's thread. One at a time; the rest wait in a queue.
  */
 export function LiveNotifications() {
+  // Ask for permission and create the channel while the app is on screen (Android 13+ cannot ask from the background).
+  useEffect(() => {
+    void prepareNotifications();
+  }, []);
   const qc = useQueryClient();
   const [queue, setQueue] = useState<AppNotification[]>([]);
   const titles = new Map((useTasks('group').data ?? []).map((t) => [t.id, t.title]));
