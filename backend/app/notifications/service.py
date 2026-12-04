@@ -1,11 +1,8 @@
 """Notifications (spec §8): who is told what, stored per recipient and pushed live after commit.
 
-Shared entry point for the other modules (tasks, delegation, devices, Santinela):
-
-    await notifications.emit(session, "task.accepted", task, actor)
-
-called inside the same transaction as the action. Rows are written with the action; the live
-push (WebSocket) leaves only after the commit. Bodies are generic: names of colleagues and
+The other modules never call this one: they emit domain events (app/core/events.py) and
+app/notifications/listeners.py turns them into rows here (inside the action's transaction)
+and into WebSocket pushes (after the commit). Bodies are generic: names of colleagues and
 what happened, never task content – the phone decrypts the title from task_id.
 """
 
@@ -14,16 +11,20 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import event as sa_event
 from sqlalchemy import exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Session
 
 from app.auth.models import Device
+from app.core import events
 from app.core.config import get_settings
 from app.groups.models import Group
 from app.notifications.models import NOTIFICATION_TYPES, Notification
 from app.notifications.schemas import NotificationOut, PersonOut, ReceiptOut
-from app.realtime.outbox import close_device_after_commit, publish_after_commit
+from app.realtime.outbox import publish_after_commit
 from app.tasks.models import Task, TaskAssignment
+from app.tasks.participants import ChainRole, participants
 from app.users.models import User
 
 # Assignments of people who currently hold the work.
@@ -35,6 +36,34 @@ CHAIN = ("pending", "accepted", "delegated")
 WORKING = ("nou", "acceptat", "in_lucru")
 # WebSocket close code for an authentication failure (4000-4999 are application codes).
 WS_UNAUTHORIZED = 4401
+
+
+# Live messages prepared inside a transaction, keyed by domain event id; the after-commit
+# listener sends them, a rollback discards them.
+_staged: dict[uuid.UUID, list[tuple[str, uuid.UUID, dict, int | None]]] = {}
+_STAGED_KEY = "notifications_staged_events"
+
+
+def _stage(session: AsyncSession, event_id: uuid.UUID, kind: str, target: uuid.UUID, message: dict, code: int | None = None) -> None:
+    if event_id not in _staged:
+        session.info.setdefault(_STAGED_KEY, []).append(event_id)
+    _staged.setdefault(event_id, []).append((kind, target, message, code))
+
+
+def take_staged(event_id: uuid.UUID) -> list[tuple[str, uuid.UUID, dict, int | None]]:
+    return _staged.pop(event_id, [])
+
+
+@sa_event.listens_for(Session, "after_rollback")
+def _discard_staged(session: Session) -> None:
+    for event_id in session.info.pop(_STAGED_KEY, ()):
+        _staged.pop(event_id, None)
+
+
+@sa_event.listens_for(Session, "after_commit")
+def _forget_committed(session: Session) -> None:
+    # The events layer delivers them; only the bookkeeping of this session is dropped here.
+    session.info.pop(_STAGED_KEY, None)
 
 
 @dataclass
@@ -87,13 +116,9 @@ async def _leader(session: AsyncSession, task: Task) -> uuid.UUID | None:
 
 
 async def _chain_people(session: AsyncSession, task: Task) -> list[uuid.UUID]:
-    """Everyone in the task's chain: creator, every delegator, every executor, the group leader."""
-    chain = await _assignments(session, task.id, CHAIN)
-    leader = await _leader(session, task)
-    ids = [task.creator_id, *(a.delegated_by for a in chain), *(a.assignee_user_id for a in chain)]
-    if leader:
-        ids.append(leader)
-    return list(dict.fromkeys(ids))
+    """Everyone in the task's chain: creator, every delegator, every executor, the group leader
+    (the shared definition in app/tasks/participants.py)."""
+    return list(await participants(session, task))
 
 
 # --- Recipients per event ------------------------------------------------------------------------
@@ -105,14 +130,15 @@ async def _delegators_of(session: AsyncSession, task: Task, assignee_id: uuid.UU
 
 async def _completion(session: AsyncSession, task: Task, actor: User | None) -> list[Recipient]:
     """The whole chain, each with the message for their role (spec §8)."""
+    roles = await participants(session, task)
     chain = await _assignments(session, task.id, CHAIN)
-    leader = await _leader(session, task)
     delegated_to: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for a in chain:
         if a.assignee_user_id != a.delegated_by and a.assignee_user_id not in delegated_to[a.delegated_by]:
             delegated_to[a.delegated_by].append(a.assignee_user_id)
-    executors = {a.assignee_user_id for a in chain if a.status in LIVE}
-    people = await _chain_people(session, task)
+    executors = {u for u, r in roles.items() if ChainRole.EXECUTOR in r}
+    leaders = {u for u, r in roles.items() if ChainRole.LEADER in r}
+    people = list(roles)
     users = await _users(session, set(people))
     by = f" de {first_name(actor.name)}" if actor else ""
 
@@ -124,7 +150,7 @@ async def _completion(session: AsyncSession, task: Task, actor: User | None) -> 
         elif uid in executors:
             mine = actor is not None and actor.id == uid
             r = Recipient(uid, "task.approved", "Taskul tău e finalizat" if mine else f"Taskul tău a fost aprobat{by}")
-        elif uid == leader:
+        elif uid in leaders:
             r = Recipient(uid, "task.completed", "Un task din grupul tău e finalizat")
         else:
             r = Recipient(uid, "task.completed", "Taskul e finalizat")
@@ -203,8 +229,10 @@ async def _store(
     task_id: uuid.UUID | None,
     actor: User | None,
     seal_verified: bool,
+    event_id: uuid.UUID,
 ) -> list[Notification]:
-    """One row per human, active recipient (first entry per person wins); push the unread ones."""
+    """One row per human, active recipient (first entry per person wins); stage a push of the
+    unread ones for after the commit."""
     users = await _users(session, {r.user_id for r in recipients})
     chosen: dict[uuid.UUID, Recipient] = {}
     for r in recipients:
@@ -214,7 +242,7 @@ async def _store(
     if not chosen:
         return []
 
-    event_id, now = uuid.uuid4(), _now()
+    now = _now()
     rows = [
         Notification(
             id=uuid.uuid4(), event_id=event_id, user_id=r.user_id, type=r.type, task_id=task_id,
@@ -236,7 +264,7 @@ async def _store(
             else None
         )
         out = _out(row, actor_out, receipts)
-        publish_after_commit(session, row.user_id, {"type": "notification.new", "notification": out.model_dump(mode="json")})
+        _stage(session, event_id, "user", row.user_id, {"type": "notification.new", "notification": out.model_dump(mode="json")})
     return rows
 
 
@@ -247,30 +275,33 @@ def _out(row: Notification, actor: PersonOut | None, receipts: list[ReceiptOut] 
     )
 
 
-async def emit(
+async def notify_task(
     session: AsyncSession,
     event: str,
     task: Task,
     actor: User | None,
     *,
+    event_id: uuid.UUID,
     target_id: uuid.UUID | None = None,
     seal_verified: bool = False,
 ) -> list[Notification]:
-    """Notify about a task event. Call inside the action's transaction, before commit.
+    """Rows for one task event (inside the action's transaction, before commit).
 
     event: task.assigned (target_id = new executor), task.accepted, task.refused, task.submitted,
     task.completed, task.parent_completed, task.deadline_warning.
-    seal_verified: the action's Ed25519 signature was verified on the server (E7).
+    seal_verified: the action's Ed25519 signature was verified on the server.
     """
     await session.flush()  # recipients are computed from the state this transaction produced
     recipients = await _recipients(session, event, task, actor, target_id)
     # Nobody is told about their own action – except the approver's receipt-carrying copy.
     recipients = [r for r in recipients if actor is None or r.user_id != actor.id or r.already_read]
     assert all(r.type in NOTIFICATION_TYPES for r in recipients)
-    return await _store(session, recipients, task_id=task.id, actor=actor, seal_verified=seal_verified)
+    return await _store(
+        session, recipients, task_id=task.id, actor=actor, seal_verified=seal_verified, event_id=event_id
+    )
 
 
-async def device_revoked(session: AsyncSession, device: Device, actor: User) -> None:
+async def device_revoked(session: AsyncSession, device: Device, actor: User, *, event_id: uuid.UUID) -> None:
     """Tell the owner (all their devices) and cut the revoked device's live connection."""
     own = actor.id == device.user_id
     body = (
@@ -279,20 +310,22 @@ async def device_revoked(session: AsyncSession, device: Device, actor: User) -> 
     )
     await _store(
         session, [Recipient(device.user_id, "device.revoked", body, already_read=own)],
-        task_id=None, actor=actor, seal_verified=False,
+        task_id=None, actor=actor, seal_verified=False, event_id=event_id,
     )
-    close_device_after_commit(
-        session, device.id,
+    _stage(
+        session, event_id, "device", device.id,
         {"type": "device.revoked", "device_id": str(device.id), "message": "Acces revocat de liderul grupului."},
         WS_UNAUTHORIZED,
     )
 
 
-async def alert(session: AsyncSession, user_ids: list[uuid.UUID], body: str, task_id: uuid.UUID | None = None) -> None:
+async def alert(
+    session: AsyncSession, user_ids: list[uuid.UUID], body: str, *, event_id: uuid.UUID, task_id: uuid.UUID | None = None
+) -> None:
     """Santinela alerts (sentinel.alert) to the given people, e.g. managers."""
     await _store(
         session, [Recipient(u, "sentinel.alert", body) for u in user_ids], task_id=task_id, actor=None,
-        seal_verified=False,
+        seal_verified=False, event_id=event_id,
     )
 
 
@@ -313,7 +346,7 @@ async def warn_deadlines(session: AsyncSession, now: datetime | None = None) -> 
         )
     ).all()
     for task in tasks:
-        await emit(session, "task.deadline_warning", task, None)
+        await events.emit(session, "task.deadline_warning", task_id=task.id)
     await session.commit()
     return len(tasks)
 

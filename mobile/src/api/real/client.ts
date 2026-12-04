@@ -16,7 +16,6 @@ import {
   selfRecipient,
   wrapForRecipients,
   type DecryptedTask,
-  type PublicKeysDto,
   type TaskDto,
 } from '@/account/flows.ts';
 import { fetchRecipient, type DirectoryEntry, type GroupDto } from '@/account/groups';
@@ -40,7 +39,6 @@ import type {
   WebNode,
 } from '@/api/types';
 import { subscribe as subscribeLive, toNotifications, type NotificationDto } from '@/api/real/realtime';
-import { fingerprint, fromBase64 } from '@/crypto/index.ts';
 import { useSession } from '@/store/session';
 
 
@@ -562,41 +560,57 @@ export const realClient: ApiClient = {
   },
 
   async getTeamWeb() {
-    const { userId } = me();
-    const members = new Map<string, UserSummary>();
-    for (const g of await groups()) for (const m of g.members) members.set(m.user_id, summary({ ...m, id: m.user_id }));
-    if (!members.has(userId)) members.set(userId, await userById(userId));
-
-    const nodes: WebNode[] = [];
-    for (const user of members.values()) {
-      let fp = '—';
-      try {
-        const k = await apiFetch<PublicKeysDto>(`/users/${user.id}/public-keys`);
-        if (k.ecdh && k.mlkem && k.sign) {
-          fp = fingerprint({ ecdhPublic: fromBase64(k.ecdh), mlkemPublic: fromBase64(k.mlkem), signPublic: fromBase64(k.sign) });
-        }
-      } catch {
-        // keep the placeholder
-      }
-      // Load, approval rate and skills come with the Dispatcher (E4) and indicators (E11).
-      nodes.push({ user, load: 0, activeTasks: 0, approvalRate: 0, skills: [], fingerprint: fp, verified: false });
-    }
-
-    const counts = new Map<string, WebEdge>();
-    for (const t of await myOpenTasks()) {
-      for (const a of t.assignments) {
-        if (a.delegated_by === a.assignee_id) continue;
-        const key = `${a.delegated_by}>${a.assignee_id}`;
-        const e = counts.get(key) ?? { from: a.delegated_by, to: a.assignee_id, count: 0 };
-        e.count += 1;
-        counts.set(key, e);
-      }
-    }
-    return { nodes, edges: [...counts.values()] };
+    type GraphNode = {
+      user: CandidateDto['user'];
+      load: number;
+      active_tasks: number;
+      approval_rate: number | null;
+      skills: string[];
+      fingerprint: string | null;
+    };
+    const g = await apiFetch<{ nodes: GraphNode[]; edges: WebEdge[] }>('/graph');
+    const nodes: WebNode[] = g.nodes.map((n) => ({
+      user: summary(n.user),
+      load: n.load,
+      activeTasks: n.active_tasks,
+      approvalRate: n.approval_rate ?? 0,
+      skills: n.skills,
+      fingerprint: n.fingerprint ?? '—',
+      verified: false, // local key pinning state (Settings / QR), not something the server can claim
+    }));
+    return { nodes, edges: g.edges };
   },
 
   async getTaskCircle(taskId) {
-    return (await realClient.getTaskDetail(taskId)).circle;
+    type Circle = {
+      task_id: string;
+      classification: Classification;
+      key_version: number;
+      key_holders: string[];
+      former_holders: string[];
+      chain: { user: CandidateDto['user']; delegated_by_id: string | null; status: string; via_group_name: string | null; at: string }[];
+      delegation_count: number;
+      delegation_limit: number;
+      closed: boolean;
+    };
+    const c = await apiFetch<Circle>(`/graph?task_id=${taskId}`);
+    return {
+      taskId: c.task_id,
+      classification: c.classification,
+      keyVersion: c.key_version,
+      keyHolders: c.key_holders,
+      formerHolders: c.former_holders,
+      chain: c.chain.map((n) => ({
+        user: summary(n.user),
+        delegatedById: n.delegated_by_id,
+        status: (n.status === 'delegated' ? 'accepted' : n.status) as ChainNode['status'],
+        viaGroupName: n.via_group_name ?? undefined,
+        at: n.at,
+      })),
+      delegationCount: c.delegation_count,
+      delegationLimit: c.delegation_limit,
+      closed: c.closed,
+    } satisfies TaskCircle;
   },
 
   // --- notifications (bodies are generic; titles are decrypted from taskId by the screens) ---
