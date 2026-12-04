@@ -11,6 +11,8 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "ro.prundurtg.reteaua",
+      "permissions": ["android.permission.RECORD_AUDIO"],
       "adaptiveIcon": {
         "backgroundColor": "#14110E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -35,7 +37,13 @@
       ],
       "expo-secure-store",
       "expo-notifications",
-      "expo-audio"
+      "expo-audio",
+      [
+        "expo-build-properties",
+        {
+          "android": { "usesCleartextTraffic": true }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

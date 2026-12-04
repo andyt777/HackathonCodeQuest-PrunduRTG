@@ -88,7 +88,7 @@ export function ProposalFront({ proposal }: { proposal: DispatchProposal }) {
         <View>
           <Text style={styles.small}>ID task · delegări</Text>
           <Text style={styles.mono}>
-            {task.id.toUpperCase()} · {task.delegationCount}/{task.delegationLimit}
+            {task.id.slice(0, 8).toUpperCase()} · {task.delegationCount}/{task.delegationLimit}
           </Text>
         </View>
         <View style={styles.lock}>

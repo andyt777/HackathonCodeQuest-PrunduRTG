@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import { useSharedValue, withTiming } from 'react-native-reanimated';
 
 /** Scrib wants ~30 s pieces (spec §11): transcribed while the meeting is still going. */
-export const CHUNK_MS = 30_000;
+export const CHUNK_MS = 15_000;
 const MIME = Platform.OS === 'web' ? 'audio/webm' : 'audio/mp4';
 
 export type RecordedChunk = { seq: number; durationMs: number; uri: string; mime: string };

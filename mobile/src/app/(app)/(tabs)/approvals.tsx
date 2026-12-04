@@ -17,6 +17,7 @@ import { Spider } from '@/components/mascot/Spider';
 import { useToast } from '@/components/Toast';
 import { Screen } from '@/components/ui/Screen';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { API_MODE } from '@/config';
 import { colors, spacing, typography } from '@/theme';
 
 /** Height of the spider above the thread's anchor point. */
@@ -163,7 +164,7 @@ export default function ApprovalsScreen() {
             <Text style={styles.message}>
               Deschide dosarul și trimite o scrisoare cu taskuri. Dispecerul îți propune cui să le dai.
             </Text>
-            <Button label="Repune propunerile (demo)" variant="secondary" onPress={resetDemo} />
+            {API_MODE === 'mock' && <Button label="Repune propunerile (demo)" variant="secondary" onPress={resetDemo} />}
           </View>
         ) : (
           <View style={[styles.scene, { transform: [{ scale }] }]} pointerEvents="box-none">

@@ -103,7 +103,10 @@ class AIClient:
             resp = await self._client.aio.models.generate_content(  # type: ignore[union-attr]
                 model=self.model,
                 contents=[types.Part.from_bytes(data=audio, mime_type=mime_type), prompt],
-                config=types.GenerateContentConfig(temperature=0),
+                # Transcribing needs no reasoning: minimal thinking cuts a chunk from ~50 s to ~6 s.
+                config=types.GenerateContentConfig(
+                    temperature=0, thinking_config=types.ThinkingConfig(thinking_level="minimal")
+                ),
             )
             return (resp.text or "").strip()
 
@@ -121,6 +124,8 @@ class AIClient:
                 contents=[instructions, "<<<DATE>>>\n" + text + "\n<<<SFÂRȘIT DATE>>>"],
                 config=types.GenerateContentConfig(
                     temperature=0,
+                    # Summary and suggestions need some judgement, but not the default (slow) depth.
+                    thinking_config=types.ThinkingConfig(thinking_level="low"),
                     response_mime_type="application/json",
                     response_schema=schema,
                 ),
