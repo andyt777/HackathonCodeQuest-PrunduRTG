@@ -204,3 +204,10 @@ async def test_cancel_by_creator(client: AsyncClient):
     task = await create_group_task(client, team)
     cancelled = await move(client, team["maria"], task, "anulat")
     assert cancelled["status"] == "anulat"
+
+
+async def test_task_reports_its_circle(client: AsyncClient):
+    team = await setup_team(client)
+    task = await create_group_task(client, team)
+    assert set(task["key_holders"]) == {team["maria"]["user_id"], team["ana"]["user_id"]}
+    assert task["former_holders"] == []

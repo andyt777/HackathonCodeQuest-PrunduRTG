@@ -80,11 +80,21 @@ async def _subtasks(session: AsyncSession, task_id: uuid.UUID, user_id: uuid.UUI
     return out
 
 
+async def _circle(session: AsyncSession, task: Task) -> tuple[list[uuid.UUID], list[uuid.UUID]]:
+    rows = (
+        await session.execute(select(TaskKeyEnvelope.user_id, TaskKeyEnvelope.key_version).where(TaskKeyEnvelope.task_id == task.id))
+    ).all()
+    current = sorted({u for u, v in rows if v == task.key_version}, key=str)
+    former = sorted({u for u, v in rows if v != task.key_version} - set(current), key=str)
+    return current, former
+
+
 async def _task_out(
     session: AsyncSession, task: Task, principal: Principal, with_subtasks: bool = False
 ) -> TaskOut:
     env = await session.get(TaskKeyEnvelope, (task.id, principal.user.id, task.key_version))
     done, total = await service.progress(session, task.id)
+    holders, former = await _circle(session, task)
     return TaskOut(
         id=task.id, parent_id=task.parent_id, group_id=task.group_id, creator_id=task.creator_id,
         status=task.status, priority=task.priority, classification=task.classification, deadline=task.deadline,
@@ -94,6 +104,8 @@ async def _task_out(
         my_envelope=_envelope_out(env) if env else None,
         assignments=await _assignments(session, task.id),
         progress=Progress(done=done, total=total),
+        key_holders=holders,
+        former_holders=former,
         allowed_actions=await service.allowed_actions(session, task, principal.user),
         subtasks=await _subtasks(session, task.id, principal.user.id) if with_subtasks else None,
     )

@@ -1,71 +1,78 @@
 /**
- * Authenticated API access for the app: attaches the access token, refreshes it once when
- * it expires (single-flight, so two parallel requests never rotate the refresh token twice),
- * and wipes the phone when the server says the device was revoked.
+ * API client facade. Screens only talk to `api`, never to fetch directly, so the
+ * mock implementation can be swapped for the real HTTP client (E1+) in one place.
  */
-import type { Tokens } from '@/account/flows.ts';
-import { ApiError, createHttp, type RequestOptions } from '@/api/http.ts';
-import { API_URL } from '@/config';
-import * as secure from '@/store/secure';
-import { useSession } from '@/store/session';
+import { API_MODE } from '@/config';
 
-export const http = createHttp(API_URL);
+import { mockClient } from './mock/client';
+import { realClient } from './real/client';
+import type {
+  ActivityItem,
+  AppEvent,
+  AppNotification,
+  DispatchCandidate,
+  DispatchProposal,
+  FolderTask,
+  HomeStats,
+  NewTaskInput,
+  ParentOption,
+  SplitItem,
+  TaskAction,
+  TaskActionResult,
+  TaskCircle,
+  TaskDetail,
+  TaskSummary,
+  TeamWeb,
+  UserSummary,
+} from './types';
 
-const SESSION_ENDED: Record<string, string> = {
-  device_revoked: 'Acces revocat de liderul grupului.',
-  token_reused: 'Sesiunea a fost închisă din motive de securitate.',
-  user_inactive: 'Contul este suspendat.',
-  signed_out: 'Te-ai deconectat de pe acest dispozitiv.',
-};
+export type TaskView = 'mine' | 'delegated' | 'group' | 'overdue';
 
-let refreshing: Promise<string> | null = null;
-
-/** Exchanges the stored refresh token for a new pair. Concurrent callers share one request. */
-export function refreshAccessToken(): Promise<string> {
-  refreshing ??= (async () => {
-    try {
-      const stored = await secure.loadSession();
-      if (!stored) throw new ApiError(401, 'token_missing', 'Autentificare necesară.');
-      const tokens = await http<Tokens>('/auth/refresh', {
-        method: 'POST',
-        body: { refresh_token: stored.refreshToken },
-      });
-      await secure.updateRefreshToken(tokens.refresh_token);
-      useSession.getState().setAccessToken(tokens.access_token);
-      return tokens.access_token;
-    } finally {
-      refreshing = null;
-    }
-  })();
-  return refreshing;
+export interface ApiClient {
+  getMe(): Promise<UserSummary>;
+  getHomeStats(): Promise<HomeStats>;
+  /** Latest events in the viewer's group (Acasă). */
+  listActivity(limit?: number): Promise<ActivityItem[]>;
+  /** People and agents of the leader's group (for eligibility hints). */
+  listTeam(): Promise<UserSummary[]>;
+  listTasks(view?: TaskView): Promise<TaskSummary[]>;
+  getTask(id: string): Promise<TaskSummary>;
+  /** Full detail: decrypted content, chain, circle, subtasks and the actions the viewer may take. */
+  getTaskDetail(id: string): Promise<TaskDetail>;
+  /** Accept / refuse (reason required) / submit / approve / reject. Approving the last subtask closes the parent. */
+  performTaskAction(id: string, action: Exclude<TaskAction, 'delegate' | 'split'>, reason?: string): Promise<TaskActionResult>;
+  /** Dispatcher proposals waiting for the leader (Aprobări). */
+  listProposals(): Promise<DispatchProposal[]>;
+  /** Approving a proposal = delegating the task to the proposed person (signed, biometric in E7). */
+  approveProposal(id: string): Promise<void>;
+  /** Rejecting sends the task back to the Dosar. */
+  rejectProposal(id: string): Promise<void>;
+  /** The leader's Dosar: tasks created but not yet delegated. */
+  listFolder(): Promise<FolderTask[]>;
+  /** Open parent tasks a new subtask can belong to. */
+  listParentOptions(): Promise<ParentOption[]>;
+  /** Server rules (§7): subtask deadline ≤ parent, classification ≥ parent. Errors are in Romanian. */
+  createFolderTask(input: NewTaskInput): Promise<FolderTask>;
+  /** The team as a web: nodes on clearance rings, threads = delegations. */
+  getTeamWeb(): Promise<TeamWeb>;
+  /** Key holders and chain of one task (Pânza task selector). */
+  getTaskCircle(taskId: string): Promise<TaskCircle>;
+  /** Delegate a Dosar task straight to someone (dragged onto a node). Server rules apply (§7). */
+  delegateFolderTask(taskId: string, userId: string): Promise<void>;
+  listNotifications(): Promise<AppNotification[]>;
+  markNotificationRead(id: string): Promise<void>;
+  markAllNotificationsRead(): Promise<void>;
+  /** Live events for the signed-in user (WS /ws on the real server). Returns an unsubscribe function. */
+  subscribe(listener: (event: AppEvent) => void): () => void;
+  /** Dispatcher candidates for a would-be subtask (deterministic score, best first). */
+  suggestAssignees(parentId: string, category: string): Promise<DispatchCandidate[]>;
+  /** Create the subtasks and delegate each to its assignee (signed + biometric in E7). */
+  splitTask(parentId: string, items: SplitItem[]): Promise<{ created: number }>;
+  /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
+  sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }
 
-async function endSession(err: ApiError): Promise<never> {
-  await useSession.getState().signOut(SESSION_ENDED[err.code] ?? err.message);
-  throw err;
-}
+export { ApiError } from './errors';
 
-export async function api<T>(path: string, options: Omit<RequestOptions, 'token'> = {}): Promise<T> {
-  const token = useSession.getState().accessToken;
-  try {
-    return await http<T>(path, { ...options, token });
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 401) throw e;
-    if (e.code in SESSION_ENDED) return endSession(e);
-    // Expired/invalid access token: refresh once and retry.
-    let fresh: string;
-    try {
-      fresh = await refreshAccessToken();
-    } catch (refreshError) {
-      if (refreshError instanceof ApiError && refreshError.status === 401) return endSession(refreshError);
-      throw refreshError;
-    }
-    return http<T>(path, { ...options, token: fresh });
-  }
-}
-
-export function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) return e.message;
-  if (e instanceof Error && e.message) return e.message;
-  return 'A apărut o eroare neașteptată.';
-}
+// Real server by default; EXPO_PUBLIC_API_MODE=mock keeps the synthetic data for UI work.
+export const api: ApiClient = API_MODE === 'mock' ? mockClient : realClient;

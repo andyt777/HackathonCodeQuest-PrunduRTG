@@ -3,10 +3,10 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } fr
 
 import { currentDevice, validateEmail, validatePassword } from '@/account/device';
 import { registerAccount, type AuthResult, type AuthStage } from '@/account/flows.ts';
-import { errorMessage, http } from '@/api/client';
+import { errorMessage, http } from '@/api/authClient';
 import { AuthProgress } from '@/components/AuthProgress';
 import { Button } from '@/components/Button';
-import { Card, ErrorBanner, Field, KeyFingerprint, LockBadge } from '@/components/ui';
+import { Card, ErrorBanner, Field, KeyFingerprint, LockBadge } from '@/components/forms';
 import { fingerprint } from '@/crypto/index.ts';
 import { useSession } from '@/store/session';
 import { colors, spacing, typography } from '@/theme';

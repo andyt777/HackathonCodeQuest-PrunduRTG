@@ -118,6 +118,9 @@ class TaskOut(BaseModel):
     my_envelope: EnvelopeOut | None
     assignments: list[AssignmentOut]
     progress: Progress
+    # The circle (spec §5): who holds the current key, and who held an older one (cut off at rekey).
+    key_holders: list[uuid.UUID]
+    former_holders: list[uuid.UUID]
     # What the caller may do now (computed by authorize()); the UI shows only these buttons.
     allowed_actions: list[str]
     subtasks: list[SubtaskSummary] | None = None
