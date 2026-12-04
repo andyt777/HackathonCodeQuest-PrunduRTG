@@ -13,6 +13,7 @@ export const users = {
   ana: { id: 'u-an', type: 'human', name: 'Ana Popescu', initials: 'AN', role: 'leader', clearance: 'secret' },
   mihai: { id: 'u-mi', type: 'human', name: 'Mihai Ionescu', initials: 'MI', role: 'member', clearance: 'secret' },
   ioana: { id: 'u-io', type: 'human', name: 'Ioana Dumitru', initials: 'IO', role: 'member', clearance: 'confidential' },
+  radu: { id: 'u-rs', type: 'human', name: 'Radu Stan', initials: 'RS', role: 'member', clearance: 'nesecret' },
   spider: { id: 'a-spider', type: 'agent', name: 'Spider', initials: 'SP', role: 'agent', clearance: 'confidential' },
   scrib: { id: 'a-scrib', type: 'agent', name: 'Scrib', initials: 'SC', role: 'agent', clearance: 'confidential' },
   redactor: { id: 'a-redactor', type: 'agent', name: 'Redactor', initials: 'RD', role: 'agent', clearance: 'confidential' },
@@ -126,10 +127,14 @@ export const tasks: TaskSummary[] = [
     priority: 'scazuta',
     classification: 'nesecret',
     deadline: iso(-DAY),
-    delegationCount: 1,
+    delegationCount: 2,
     circleSize: 2,
-    keyVersion: 2, // cercul s-a închis la finalizare
-    chain: [creator(ana, -3 * DAY), delegated(ioana, ana, 'accepted', -3 * DAY + HOUR)],
+    keyVersion: 2, // cercul s-a închis la finalizare: Mihai (intermediar) a pierdut cheia
+    chain: [
+      creator(ana, -3 * DAY),
+      delegated(mihai, ana, 'accepted', -3 * DAY + HOUR),
+      delegated(ioana, mihai, 'accepted', -2 * DAY),
+    ],
   },
   {
     ...base,

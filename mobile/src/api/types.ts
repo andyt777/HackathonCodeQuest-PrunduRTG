@@ -149,3 +149,36 @@ export type HomeStats = {
   /** Delegations approved in this session. */
   delegated: number;
 };
+
+/** A person or agent on the team web (Pânza). Ring = clearance. */
+export type WebNode = {
+  user: UserSummary;
+  /** Normalised load, 0 = free, 1 = most loaded. */
+  load: number;
+  activeTasks: number;
+  approvalRate: number;
+  skills: string[];
+  /** First 6 bytes of SHA-256 over the public key, shown as "7F3A · 91C2 · E0B4" (§5). */
+  fingerprint: string;
+  /** The viewer compared fingerprints with this colleague (key pinning, §5). */
+  verified: boolean;
+};
+
+/** A thread of the web: delegations from one person to another, across all tasks. */
+export type WebEdge = { from: string; to: string; count: number };
+
+export type TeamWeb = { nodes: WebNode[]; edges: WebEdge[] };
+
+/** Who holds a task's key now, and who lost it when the circle closed (§5 "închiderea cercului"). */
+export type TaskCircle = {
+  taskId: string;
+  classification: Classification;
+  keyVersion: number;
+  keyHolders: string[];
+  /** Intermediaries and agents cut off at the last rekey. */
+  formerHolders: string[];
+  chain: ChainNode[];
+  delegationCount: number;
+  delegationLimit: number;
+  closed: boolean;
+};

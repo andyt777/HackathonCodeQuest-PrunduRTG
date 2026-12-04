@@ -1,8 +1,8 @@
 import type { ApiClient } from '../client';
 import { ApiError } from '../errors';
-import type { DispatchProposal, FolderTask } from '../types';
+import type { DispatchProposal, FolderTask, TaskCircle, WebEdge, WebNode } from '../types';
 import { folderSeed, proposalInputs, tasks, users } from './data';
-import { propose, teamMembers } from './dispatcher';
+import { profileOf, propose, teamMembers } from './dispatcher';
 
 /** Simulated network latency, so loading states (skeletons) are exercised. */
 const LATENCY_MS = 400;
@@ -20,9 +20,24 @@ let seq = 100;
 export function resetMockProposals() {
   proposals = proposalInputs.map((p) => propose(p.id, p.task));
   folder = structuredClone(folderSeed);
+  sessionEdges = [];
 }
 
+/** Delegations made in this session from the Pânza (drag a task onto a node). */
+let sessionEdges: WebEdge[] = [];
+
 const DAY = 24 * 3_600_000;
+
+/** Deterministic fake key fingerprint (E2 computes the real one from the public key). */
+function fingerprint(id: string) {
+  let h = 2166136261;
+  const out: string[] = [];
+  for (let k = 0; k < 3; k++) {
+    for (const c of id + k) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    out.push(((h >>> 0) & 0xffff).toString(16).toUpperCase().padStart(4, '0'));
+  }
+  return out.join(' · ');
+}
 const parentOf = (id: string | null) => (id ? tasks.find((t) => t.id === id) : undefined);
 const LEVEL = { nesecret: 0, confidential: 1, secret: 2 } as const;
 
@@ -48,6 +63,79 @@ export const mockClient: ApiClient = {
       toApprove: proposals.filter((p) => p.status === 'pending').length,
       delegated: proposals.filter((p) => p.status === 'approved').length,
     });
+  },
+
+  async getTeamWeb() {
+    const people = [users.maria, users.ana, ...teamMembers()];
+    const nodes: WebNode[] = people.map((user) => {
+      const p = profileOf(user.id);
+      const extra = sessionEdges.filter((e) => e.to === user.id).length;
+      return {
+        user,
+        load: Math.min(1, (p?.load ?? 0.5) + extra * 0.15),
+        activeTasks: (p?.activeTasks ?? 2) + extra,
+        approvalRate: p?.approvalRate ?? 0.95,
+        skills: p?.skills ?? (user.role === 'manager' ? ['Management'] : ['Contracte 3', 'Litigii 2']),
+        fingerprint: fingerprint(user.id),
+        verified: user.id === users.mihai.id || user.type === 'agent',
+      };
+    });
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      for (const n of t.chain) {
+        if (!n.delegatedById || n.status === 'withdrawn') continue;
+        const k = `${n.delegatedById}>${n.user.id}`;
+        counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+    }
+    for (const e of sessionEdges) counts.set(`${e.from}>${e.to}`, (counts.get(`${e.from}>${e.to}`) ?? 0) + e.count);
+    const edges = [...counts].map(([k, count]) => {
+      const [from, to] = k.split('>');
+      return { from, to, count };
+    });
+    return delay({ nodes, edges });
+  },
+
+  async getTaskCircle(taskId) {
+    const t = tasks.find((x) => x.id === taskId);
+    if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    const active = t.chain.filter((n) => n.status !== 'refused' && n.status !== 'withdrawn');
+    const closed = t.status === 'finalizat';
+    let keyHolders = active.map((n) => n.user.id);
+    let formerHolders: string[] = [];
+    if (closed) {
+      // Rekey on completion: only the creator, the group leader and the final executors keep access.
+      const delegators = new Set(active.map((n) => n.delegatedById));
+      const finals = active.filter((n) => n.delegatedById && !delegators.has(n.user.id)).map((n) => n.user.id);
+      const keep = new Set([t.creatorId, users.ana.id, ...finals]);
+      formerHolders = keyHolders.filter((id) => !keep.has(id));
+      keyHolders = keyHolders.filter((id) => keep.has(id));
+    }
+    const circle: TaskCircle = {
+      taskId,
+      classification: t.classification,
+      keyVersion: t.keyVersion,
+      keyHolders,
+      formerHolders,
+      chain: t.chain,
+      delegationCount: t.delegationCount,
+      delegationLimit: t.delegationLimit,
+      closed,
+    };
+    return delay(structuredClone(circle));
+  },
+
+  async delegateFolderTask(taskId, userId) {
+    const task = folder.find((t) => t.id === taskId);
+    if (!task) throw new ApiError('Taskul nu mai e în dosar.', 404);
+    const user = [...teamMembers(), users.maria].find((u) => u.id === userId);
+    if (!user) throw new ApiError('Persoana nu face parte din grup.', 404);
+    if (LEVEL[user.clearance] < LEVEL[task.classification]) {
+      throw new ApiError(`${user.name.split(' ')[0]} nu are clearance pentru un task ${task.classification === 'secret' ? 'secret' : 'confidențial'}.`, 403);
+    }
+    folder = folder.filter((t) => t.id !== taskId);
+    sessionEdges = [...sessionEdges, { from: MOCK_ME.id, to: userId, count: 1 }];
+    return delay(undefined);
   },
 
   async listFolder() {
