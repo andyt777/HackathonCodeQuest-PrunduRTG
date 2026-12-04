@@ -5,7 +5,7 @@
 
 Fiecare task e criptat pe telefon (AES-256-GCM, schimb de chei hibrid post-cuantic P-256 + ML-KEM-768). REȚEAUA **arată** cine are cheia unui task, **recomandă** delegări care nu extind acest cerc și **îl închide** automat când munca se termină.
 
-Specificația completă: [`RETEAUA_CLAUDE_CODE (5).md`](./RETEAUA_CLAUDE_CODE%20(5).md) · Decizii: [`docs/DECIZII.md`](./docs/DECIZII.md)
+Decizii de implementare: [`docs/DECIZII.md`](./docs/DECIZII.md)
 
 ## Arhitectură
 

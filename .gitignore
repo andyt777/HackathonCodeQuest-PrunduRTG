@@ -18,8 +18,9 @@ dist/
 web-build/
 *.tsbuildinfo
 
-# Private presentation notes (kept locally, never pushed)
+# Private files (kept locally, never pushed): presentation notes and the implementation spec
 docs/etape/
+RETEAUA_CLAUDE_CODE*.md
 
 # Runtime data
 backups/*
