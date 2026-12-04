@@ -16,6 +16,7 @@ import type {
   AppEvent,
   AppNotification,
   DelegationOptions,
+  DeviceInfo,
   DispatchCandidate,
   DispatchProposal,
   FolderTask,
@@ -85,6 +86,10 @@ export interface ApiClient {
   /** Creates the encrypted task on the phone (subtask delegated now, or into the Dosar), then approves. */
   approveMeetingSuggestion(meetingId: string, suggestionId: string, approval: SuggestionApproval): Promise<MeetingSuggestion>;
   rejectMeetingSuggestion(meetingId: string, suggestionId: string): Promise<MeetingSuggestion>;
+  /** Own devices; a manager sees every device. */
+  listDevices(): Promise<DeviceInfo[]>;
+  /** Manager, or the leader for his group's members: the phone loses its keys and data. */
+  revokeDevice(id: string): Promise<DeviceInfo>;
   /** Who the task can go to (rules applied by the server), best first. */
   getDelegationCandidates(taskId: string): Promise<DelegationOptions>;
   /** Delegate: max 3 per task, never to someone who already received it, clearance checked (§7). */
