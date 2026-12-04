@@ -4,8 +4,8 @@
  * the request (docs/CONTRACT_API.md §7) – screens receive plain titles exactly as from the mock.
  *
  * Implemented on the server today (E1–E3): profile, tasks, detail, actions, subtasks, groups.
- * Not yet (return empty / explain): Dispatcher & proposals (E4), notifications (E5),
- * activity feed and indicators (E6/E11).
+ * Notifications come from GET /notifications and, live, from WS /ws (real/realtime.ts).
+ * Not yet (return empty / explain): Dispatcher & proposals (E4), activity feed and indicators (E6/E11).
  */
 import {
   decryptTask,
@@ -33,6 +33,7 @@ import type {
   WebEdge,
   WebNode,
 } from '@/api/types';
+import { subscribe as subscribeLive, toNotifications, type NotificationDto } from '@/api/real/realtime';
 import { fingerprint, fromBase64 } from '@/crypto/index.ts';
 import { useSession } from '@/store/session';
 
@@ -425,14 +426,18 @@ export const realClient: ApiClient = {
     return (await realClient.getTaskDetail(taskId)).circle;
   },
 
-  // --- notifications: E5 ---
+  // --- notifications (bodies are generic; titles are decrypted from taskId by the screens) ---
   async listNotifications() {
-    return [];
+    return toNotifications(await apiFetch<NotificationDto[]>('/notifications'));
   },
-  async markNotificationRead() {},
-  async markAllNotificationsRead() {},
-  subscribe() {
-    return () => {};
+  async markNotificationRead(id) {
+    await apiFetch(`/notifications/${id}/read`, { method: 'POST' });
+  },
+  async markAllNotificationsRead() {
+    await apiFetch('/notifications/read-all', { method: 'POST' });
+  },
+  subscribe(listener) {
+    return subscribeLive(listener);
   },
 
   /** Until the Dispatcher (E4): eligible group members (clearance), alphabetically, without a score. */
