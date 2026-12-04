@@ -12,6 +12,7 @@ from app.core.authz import Decision, Resource, authorize
 from app.core.db import get_session
 from app.core.deps import Principal, get_principal, require
 from app.core.errors import NotFound
+from app.groups.service import leads_user
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -58,6 +59,10 @@ async def revoke(
     device = await session.get(Device, device_id)
     if device is None:
         raise NotFound("Dispozitivul nu există.")
-    await require(session, principal, "device.revoke", Resource("device", device.id, owner_id=device.user_id))
+    leads_owner = await leads_user(session, principal.user.id, device.user_id)
+    await require(
+        session, principal, "device.revoke",
+        Resource("device", device.id, owner_id=device.user_id, attrs={"leads_owner": leads_owner}),
+    )
     device = await service.revoke_device(session, principal.user, principal.device, device)
     return _out(device, principal.device.id)
