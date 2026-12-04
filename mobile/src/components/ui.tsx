@@ -103,6 +103,47 @@ export function Chips<T extends string>({
   );
 }
 
+export function MultiChips({
+  options,
+  values,
+  onToggle,
+}: {
+  options: { value: string; label: string; disabled?: boolean }[];
+  values: string[];
+  onToggle: (v: string) => void;
+}) {
+  return (
+    <View style={styles.chips}>
+      {options.map((o) => {
+        const active = values.includes(o.value);
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="checkbox"
+            accessibilityState={{ checked: active, disabled: o.disabled }}
+            disabled={o.disabled}
+            onPress={() => onToggle(o.value)}
+            style={[styles.chip, active && styles.chipActive, o.disabled && { opacity: 0.4 }]}>
+            <Text style={[styles.chipText, active && styles.chipTextActive]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function ProgressLine({ done, total }: { done: number; total: number }) {
+  if (total === 0) return null;
+  return (
+    <View style={{ gap: 4 }}>
+      <ProgressBar value={done / total} />
+      <Text style={styles.label}>
+        {done}/{total} subtaskuri finalizate
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   field: { gap: spacing.xs },
   label: { color: colors.textMuted, fontSize: typography.label, fontWeight: '700', letterSpacing: 0.5 },
