@@ -27,11 +27,10 @@ export async function pbkdf2Sha256(
   // U1 = PRF(P, S || INT_32_BE(1))
   const u = prf._cloneInto().update(concatBytes(salt, Uint8Array.of(0, 0, 0, 1))).digest();
   const t = u.slice();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   let tmp: _HMAC<any> | undefined;
   for (let i = 1; i < iterations; i++) {
     // U_i = PRF(P, U_{i-1});  T ^= U_i
-    const next: _HMAC<any> = prf._cloneInto(tmp); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const next: _HMAC<any> = prf._cloneInto(tmp);
     next.update(u).digestInto(u);
     tmp = next;
     for (let j = 0; j < t.length; j++) t[j] ^= u[j];

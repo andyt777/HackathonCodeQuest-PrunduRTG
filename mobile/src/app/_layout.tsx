@@ -1,6 +1,12 @@
+// Must run before anything generates random bytes (noble reads globalThis.crypto).
+import '@/crypto/polyfill';
+
 import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
+import { ActivityIndicator, View } from 'react-native';
 
+import { bootstrapSession } from '@/account/bootstrap';
 import { useSession } from '@/store/session';
 import { colors } from '@/theme';
 
@@ -19,8 +25,22 @@ const navigationTheme = {
 
 /** Root navigator: (auth) routes when signed out, (app) routes when signed in. */
 export default function RootLayout() {
-  const isAuthenticated = useSession((s) => s.isAuthenticated);
+  const status = useSession((s) => s.status);
 
+  useEffect(() => {
+    void bootstrapSession();
+  }, []);
+
+  if (status === 'booting') {
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background, alignItems: 'center', justifyContent: 'center' }}>
+        <StatusBar style="light" />
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    );
+  }
+
+  const isAuthenticated = status === 'signedIn';
   return (
     <ThemeProvider value={navigationTheme}>
       <StatusBar style="light" />
