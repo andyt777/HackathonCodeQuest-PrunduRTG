@@ -56,7 +56,8 @@ async def delegation_candidates(
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Deterministic ranking (spec §7): top candidates with the score broken down, plus who was
-    filtered out and why."""
+    filtered out and why. Colleagues' load and skills are visible only to managers and leaders."""
+    await require(session, principal, "dispatch.use")
     task = await _delegatable(session, principal, task_id)
     return (await rank(session, task, principal.user, category)).as_dict()
 

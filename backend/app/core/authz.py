@@ -101,10 +101,11 @@ POLICIES: dict[str, Rule] = {
     and _attr(r, "has_key")
     and (_attr(r, "is_assignee") or _attr(r, "is_creator") or _attr(r, "is_group_leader")),
     "task.withdraw": lambda u, r: _is_human(u) and _attr(r, "is_delegator"),
-    # Closing the circle (rekey after completion): creator, group leader or the last delegator.
+    # Closing the circle (rekey after completion): the creator or the group leader – people who
+    # keep access anyway (the one who generates the new key knows it).
     "task.rekey": lambda u, r: _is_human(u)
     and _attr(r, "has_key")
-    and (_attr(r, "is_creator") or _attr(r, "is_group_leader") or _attr(r, "is_assigner")),
+    and (_attr(r, "is_creator") or _attr(r, "is_group_leader")),
     # Dispatcher letters and proposals: managers and leaders.
     "dispatch.use": lambda u, r: _is_human(u) and u.role in ("manager", "leader"),
     # Skills (spec §7): manager or the user's group leader sets/approves; anyone proposes for themself.
@@ -125,7 +126,8 @@ POLICIES: dict[str, Rule] = {
 def _can_review(r: Resource | None) -> bool:
     # Exception to separation of duties: work you assigned to yourself (nobody else involved).
     not_own_work = not _attr(r, "is_assignee") or _attr(r, "is_self_assigned")
-    return (_attr(r, "is_assigner") or _attr(r, "is_group_leader")) and not_own_work
+    # The creator always keeps the right to review (otherwise delegating away loses it).
+    return (_attr(r, "is_assigner") or _attr(r, "is_group_leader") or _attr(r, "is_creator")) and not_own_work
 
 
 def authorize(user: Subject, action: str, resource: Resource | None = None) -> Decision:

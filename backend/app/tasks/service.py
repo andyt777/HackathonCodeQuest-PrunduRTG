@@ -305,12 +305,15 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
     # Skill evidence for the executor(s) in the task's category (spec §7).
     if task.category_skill_id and body.status in ("finalizat", "refuzat"):
         executors = (
-            [a.assignee_user_id for a in mine]
+            [a.assignee_user_id for a in mine if a.delegated_by != a.assignee_user_id]
             if body.status == "refuzat"
             else list(
                 await session.scalars(
                     select(TaskAssignment.assignee_user_id).where(
-                        TaskAssignment.task_id == task.id, TaskAssignment.status == "accepted"
+                        TaskAssignment.task_id == task.id,
+                        TaskAssignment.status == "accepted",
+                        # Work you assigned to yourself is no evidence of skill.
+                        TaskAssignment.delegated_by != TaskAssignment.assignee_user_id,
                     )
                 )
             )

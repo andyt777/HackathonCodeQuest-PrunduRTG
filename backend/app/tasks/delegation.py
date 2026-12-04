@@ -11,6 +11,7 @@ The new recipients' key envelopes are produced on the delegator's phone (the ser
 the task key) and must match the recipients exactly.
 """
 
+import hashlib
 import uuid
 from datetime import UTC, datetime
 
@@ -48,7 +49,7 @@ async def ineligibility(session: AsyncSession, task: Task, user: User, received:
     if user.id in received:
         return f"{first} a primit deja taskul"
     if user.status != "active":
-        return f"{first} este suspendat sau în carantină"
+        return f"{first} este indisponibil momentan"
     if CLASSIFICATION_RANK[task.classification] > CLASSIFICATION_RANK[user.clearance]:
         return f"{first} nu are clearance pentru nivelul „{task.classification}”"
     if user.ecdh_public_key is None or user.mlkem_public_key is None:
@@ -58,7 +59,7 @@ async def ineligibility(session: AsyncSession, task: Task, user: User, received:
             select(Device.id).where(Device.user_id == user.id, Device.status != "revoked").limit(1)
         )
         if active_device is None:
-            return f"{first} are toate dispozitivele revocate"
+            return f"{first} este indisponibil momentan"
     return None
 
 
@@ -129,6 +130,8 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
         proposal = await session.get(DispatchProposal, body.proposal_id, with_for_update=True)
         if proposal is None or proposal.task_id != task.id or proposal.created_by != actor.id or proposal.status != "pending":
             raise AppError(409, "invalid_proposal", "Propunerea Dispecerului nu mai este valabilă.")
+        if body.to_user_id != proposal.best_user_id:
+            raise AppError(409, "invalid_proposal", "Aprobarea propunerii deleagă doar persoanei recomandate.")
 
     # The delegator's own active assignment becomes part of the chain ("delegated").
     now = datetime.now(UTC)
@@ -145,11 +148,12 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
         a.status, a.decided_at = "delegated", now
 
     _store(session, task, body.envelopes, actor.id, task.key_version)
+    batch = uuid.uuid4()
     for user in targets:
         session.add(
             TaskAssignment(
                 task_id=task.id, assignee_user_id=user.id, assignee_group_id=group.id if group else None,
-                delegated_by=actor.id, encrypted_handoff_note=body.handoff_note,
+                delegated_by=actor.id, encrypted_handoff_note=body.handoff_note, delegation_batch=batch,
             )
         )
     task.delegation_count += 1
@@ -180,22 +184,26 @@ async def withdraw(session: AsyncSession, principal: Principal, task: Task, assi
         raise NotFound("Delegarea nu există.")
     facts = await task_facts(session, task, principal.user.id)
     resource = facts.resource(task)
-    resource.attrs["is_delegator"] = assignment.delegated_by == principal.user.id and assignment.status == "pending"
+    # Only an unaccepted DELEGATION can be withdrawn – never the initial assignment of a task.
+    resource.attrs["is_delegator"] = (
+        assignment.delegated_by == principal.user.id
+        and assignment.status == "pending"
+        and assignment.delegation_batch is not None
+    )
     await require(session, principal, "task.withdraw", resource)
 
     now = datetime.now(UTC)
     assignment.status, assignment.decided_at = "withdrawn", now
-    siblings_left = await session.scalar(
+    others_in_batch = await session.scalar(
         select(TaskAssignment.id).where(
-            TaskAssignment.task_id == task.id,
-            TaskAssignment.delegated_by == principal.user.id,
-            TaskAssignment.status == "pending",
+            TaskAssignment.delegation_batch == assignment.delegation_batch,
+            TaskAssignment.status != "withdrawn",
             TaskAssignment.id != assignment.id,
         ).limit(1)
     )
-    if siblings_left is None:
-        # Last pending recipient of this delegation gone: the counter is given back and the
-        # delegator executes the task again.
+    if others_in_batch is None:
+        # The whole delegation was withdrawn before anyone accepted it: the counter is given
+        # back and the delegator executes the task again.
         task.delegation_count = max(0, task.delegation_count - 1)
         prev = await session.scalar(
             select(TaskAssignment).where(
@@ -223,18 +231,24 @@ async def withdraw(session: AsyncSession, principal: Principal, task: Task, assi
 
 async def rekey_recipients(session: AsyncSession, task: Task) -> set[uuid.UUID]:
     """Who keeps the key after completion (spec §5): the creator, the group leader and the final
-    human executor(s). Intermediaries ('delegated') and agents lose access."""
-    keep = {task.creator_id}
+    human executor(s) – each only if still eligible (active, clearance, keys). Intermediaries
+    ('delegated') and agents lose access."""
+    candidates = {task.creator_id}
     if task.group_id:
         leader = await session.scalar(select(Group.leader_id).where(Group.id == task.group_id))
         if leader:
-            keep.add(leader)
+            candidates.add(leader)
     finals = await session.execute(
         select(TaskAssignment.assignee_user_id, User.type)
         .join(User, User.id == TaskAssignment.assignee_user_id)
         .where(TaskAssignment.task_id == task.id, TaskAssignment.status == "accepted")
     )
-    keep |= {uid for uid, utype in finals if utype == "human"}
+    candidates |= {uid for uid, utype in finals if utype == "human"}
+    keep = set()
+    for uid in candidates:
+        user = await session.get(User, uid)
+        if user is not None and await ineligibility(session, task, user, received=set()) is None:
+            keep.add(uid)
     return keep
 
 
@@ -252,6 +266,9 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
     if body.key_version != task.key_version + 1:
         raise AppError(409, "stale_key_version", "Versiunea cheii nu este cea așteptată.")
     keep = await rekey_recipients(session, task)
+    # Whoever generates the new key knows it: only someone who KEEPS access may do it.
+    if principal.user.id not in keep:
+        raise AppError(403, "forbidden", "Doar cine rămâne în cerc poate genera cheia nouă.")
     _check_envelopes(body.envelopes, keep, body.key_version)
 
     previous = (
@@ -262,6 +279,14 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
         )
     ).all()
     _store(session, task, body.envelopes, principal.user.id, body.key_version)
+    # Hashes of the content before re-encryption, so a rewrite is visible in the audit trail.
+    previous_hashes = {
+        name: hashlib.sha256(value).hexdigest()[:16]
+        for name, value in (
+            ("title", task.encrypted_title), ("description", task.encrypted_description),
+            ("result", task.encrypted_result or b""),
+        )
+    }
     task.key_version = body.key_version
     task.encrypted_title, task.encrypted_description = body.title, body.description
     task.encrypted_result = body.result
@@ -276,7 +301,7 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
         session, action="task.rekey", actor_id=principal.user.id, device_id=principal.device.id,
         resource_type="task", resource_id=task.id,
         payload={
-            "key_version": task.key_version, "kept": len(keep),
+            "key_version": task.key_version, "kept": len(keep), "previous_ciphertext_sha256": previous_hashes,
             "removed": sorted(str(u) for u in set(previous) - keep),
         },
     )

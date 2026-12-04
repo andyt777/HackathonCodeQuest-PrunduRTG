@@ -123,5 +123,8 @@ class TaskAssignment(Base):
     # Refusal reason, encrypted on the phone with the task key (the server cannot read it).
     encrypted_refusal_reason: Mapped[bytes | None] = mapped_column(LargeBinary)
     status: Mapped[str] = mapped_column(String(10), default="pending")
+    # All assignments created by ONE delegation share a batch id (NULL for the initial assignment
+    # at creation). The counter is given back only when the whole batch is withdrawn.
+    delegation_batch: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

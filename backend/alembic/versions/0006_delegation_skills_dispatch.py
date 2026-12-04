@@ -58,6 +58,8 @@ def upgrade() -> None:
         "ck_task_assignments_status", "task_assignments",
         "status IN ('pending', 'accepted', 'refused', 'withdrawn', 'delegated')",
     )
+    op.add_column("task_assignments", sa.Column("delegation_batch", sa.Uuid()))
+    op.create_index("ix_task_assignments_delegation_batch", "task_assignments", ["delegation_batch"])
 
     op.create_table(
         "dispatch_proposals",
@@ -78,6 +80,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("dispatch_proposals")
+    op.drop_index("ix_task_assignments_delegation_batch", "task_assignments")
+    op.drop_column("task_assignments", "delegation_batch")
     op.drop_constraint("ck_task_assignments_status", "task_assignments", type_="check")
     op.create_check_constraint(
         "ck_task_assignments_status", "task_assignments",
