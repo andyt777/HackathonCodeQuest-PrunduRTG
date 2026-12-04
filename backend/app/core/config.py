@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     refresh_token_days: int = Field(default=7, ge=1, le=30)
     rate_limit_auth: str = "5/minute"
     rate_limit_enabled: bool = True
+    # Ed25519 signatures on sensitive actions: invalid ones are always rejected; missing ones are
+    # rejected only when this is true (switch on once every client signs).
+    signatures_required: bool = False
 
     # --- Delegation / Dispatcher (E4) ----------------------------------------
     max_delegations: int = Field(default=3, ge=1)

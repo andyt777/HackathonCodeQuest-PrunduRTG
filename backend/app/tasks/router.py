@@ -120,6 +120,9 @@ async def _task_out(
         category=category,
         delegation_limit=get_settings().max_delegations,
         returned=task.returned,
+        content_signature=b64(task.content_signature),
+        content_signed_by=task.content_signed_by,
+        content_signed_action=task.content_signed_action,
         allowed_actions=actions,
         subtasks=await _subtasks(session, task.id, principal.user.id) if with_subtasks else None,
     )

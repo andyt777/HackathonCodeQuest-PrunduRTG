@@ -66,6 +66,10 @@ class Task(Base):
     circle_closed: Mapped[bool] = mapped_column(Boolean, default=False)
     # Came back to the leader's Dosar after a Dispatcher proposal was rejected.
     returned: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Ed25519 signature over the current ciphertext ("task.create" or "task.rekey" message).
+    content_signature: Mapped[bytes | None] = mapped_column(LargeBinary)
+    content_signed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    content_signed_action: Mapped[str | None] = mapped_column(String(16))
 
     # Ciphertext only.
     encrypted_title: Mapped[bytes] = mapped_column(LargeBinary)

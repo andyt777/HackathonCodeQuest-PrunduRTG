@@ -17,10 +17,14 @@ import {
   taskFieldAad,
   toBase64,
   toHex,
+  envelopesHash,
+  sha256Hex,
   unwrapTaskKey,
+  verifyAction,
   wipe,
   wrapTaskKey,
   type Identity,
+  type SigFields,
 } from '../crypto/index.ts';
 
 export type DeviceInfo = { id?: string | null; name: string; model: string };
@@ -239,6 +243,9 @@ export type TaskDto = {
   category: string | null;
   delegation_limit: number;
   returned: boolean;
+  content_signature: string | null;
+  content_signed_by: string | null;
+  content_signed_action: string | null;
   allowed_actions: string[];
   subtasks: SubtaskSummaryDto[] | null;
 };
@@ -356,4 +363,78 @@ export function buildRekey(task: TaskDto, identity: Identity, userId: string, ke
   } finally {
     wipe(taskKey);
   }
+}
+
+// --- Signed actions (spec §10) – the server verifies them with the user's Ed25519 key ---------
+
+/** Fields of a signed task creation (subtask: group + parent + assignee; own task: assignee = creator). */
+export function createFields(
+  payload: { id: string; classification: Classification; title: string; description: string },
+  ctx: { groupId: string | null; parentId: string | null; assigneeId: string },
+): SigFields {
+  return {
+    a: 'task.create',
+    cls: payload.classification,
+    grp: ctx.groupId ?? '',
+    h: sha256Hex(fromBase64(payload.title), fromBase64(payload.description)),
+    par: ctx.parentId ?? '',
+    task: payload.id,
+    to: ctx.assigneeId,
+    v: 1,
+  };
+}
+
+export function statusFields(task: TaskDto, status: string, note: string | null): SigFields {
+  return {
+    a: 'task.status',
+    h: sha256Hex(note ? fromBase64(note) : new Uint8Array()),
+    st: status,
+    task: task.id,
+    v: task.key_version,
+  };
+}
+
+export function delegateFields(task: TaskDto, to: string, envelopes: EnvelopeDto[]): SigFields {
+  return { a: 'task.delegate', env: envelopesHash(envelopes), task: task.id, to, v: task.key_version };
+}
+
+export function rekeyFields(
+  taskId: string,
+  rekey: { key_version: number; title: string; description: string; result: string | null },
+): SigFields {
+  return {
+    a: 'task.rekey',
+    h: sha256Hex(
+      fromBase64(rekey.title),
+      fromBase64(rekey.description),
+      rekey.result ? fromBase64(rekey.result) : new Uint8Array(),
+    ),
+    task: taskId,
+    v: rekey.key_version,
+  };
+}
+
+/**
+ * Who vouches for the content now shown (the creator at creation, or whoever closed the circle).
+ * true/false when the task is signed; null when it carries no signature.
+ */
+export function verifyContentSignature(task: TaskDto, signerPublic: Uint8Array): boolean | null {
+  if (!task.content_signature || !task.content_signed_by) return null;
+  let fields: SigFields;
+  if (task.content_signed_action === 'task.rekey') {
+    fields = rekeyFields(task.id, {
+      key_version: task.key_version,
+      title: task.title,
+      description: task.description,
+      result: task.result,
+    });
+  } else {
+    const first = [...task.assignments].sort((a, b) => a.created_at.localeCompare(b.created_at))[0];
+    fields = createFields(task, {
+      groupId: task.group_id,
+      parentId: task.parent_id,
+      assigneeId: first?.assignee_id ?? task.creator_id,
+    });
+  }
+  return verifyAction(signerPublic, fields, task.content_signature);
 }
