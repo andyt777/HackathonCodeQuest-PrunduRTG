@@ -6,17 +6,27 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app import models  # noqa: F401 – registers all ORM models
+from app.audit.router import router as audit_router
+from app.auth.devices_router import router as devices_router
+from app.auth.router import router as auth_router
 from app.core.config import get_settings
 from app.core.db import get_session
+from app.core.errors import register_error_handlers
+from app.core.rate_limit import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.users.router import router as users_router
 
 settings = get_settings()
 
 app = FastAPI(
     title=settings.app_name,
     description="API pentru managementul forței de muncă hibride (oameni + agenți AI), cu criptare end-to-end.",
-    version="0.1.0",
+    version="0.2.0",
 )
+
+app.state.limiter = limiter
+register_error_handlers(app)
 
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
@@ -26,6 +36,11 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
+
+app.include_router(auth_router)
+app.include_router(users_router)
+app.include_router(devices_router)
+app.include_router(audit_router)
 
 
 @app.get("/health", tags=["system"])
