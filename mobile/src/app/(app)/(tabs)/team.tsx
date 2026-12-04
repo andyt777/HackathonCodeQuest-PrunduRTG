@@ -43,10 +43,16 @@ export default function TeamScreen() {
         eyebrow={`${humans} oameni · ${agents.length} agenți · grup Juridic`}
         title="Echipa ta"
         right={
-          <Pressable accessibilityRole="button" onPress={() => router.push('/devices')} style={styles.devices}>
-            <Ionicons name="phone-portrait-outline" size={15} color={colors.text} />
-            <Text style={styles.devicesText}>Dispozitive</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/groups')} style={styles.devices}>
+              <Ionicons name="people-outline" size={15} color={colors.text} />
+              <Text style={styles.devicesText}>Grupuri</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => router.push('/devices')} style={styles.devices}>
+              <Ionicons name="phone-portrait-outline" size={15} color={colors.text} />
+              <Text style={styles.devicesText}>Dispozitive</Text>
+            </Pressable>
+          </View>
         }
       />
       <FlatList

@@ -17,6 +17,7 @@ import type {
   AppNotification,
   DelegationOptions,
   DeviceInfo,
+  GroupInfo,
   DispatchCandidate,
   DispatchProposal,
   FolderTask,
@@ -86,6 +87,15 @@ export interface ApiClient {
   /** Creates the encrypted task on the phone (subtask delegated now, or into the Dosar), then approves. */
   approveMeetingSuggestion(meetingId: string, suggestionId: string, approval: SuggestionApproval): Promise<MeetingSuggestion>;
   rejectMeetingSuggestion(meetingId: string, suggestionId: string): Promise<MeetingSuggestion>;
+  /** Manager: every group; others: the groups they belong to. */
+  listGroups(): Promise<GroupInfo[]>;
+  /** Everyone active (people and agents), to pick leaders and members. */
+  listDirectory(): Promise<UserSummary[]>;
+  /** Manager only. The leader gets the leader role. */
+  createGroup(name: string, leaderId: string, memberIds: string[]): Promise<GroupInfo>;
+  /** Manager, or the group's leader (members and agents only). */
+  addGroupMember(groupId: string, userId: string): Promise<GroupInfo>;
+  removeGroupMember(groupId: string, userId: string): Promise<void>;
   /** Own devices; a manager sees every device. */
   listDevices(): Promise<DeviceInfo[]>;
   /** Manager, or the leader for his group's members: the phone loses its keys and data. */

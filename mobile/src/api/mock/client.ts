@@ -3,6 +3,7 @@ import { ApiError } from '../errors';
 import type {
   ActivityItem,
   DeviceInfo,
+  GroupInfo,
   DispatchProposal,
   FolderTask,
   TaskAction,
@@ -167,6 +168,26 @@ function seal(text: string, salt: string, extra = 16) {
 const meetingsNeedServer = () =>
   Promise.reject(new ApiError('Ședințele merg doar cu serverul real (pornește aplicația fără modul demo).', 501));
 
+/** Synthetic teams for the Grupuri screen. */
+let groups: GroupInfo[] = [
+  {
+    id: 'g-juridic',
+    name: 'Juridic',
+    leaderId: users.ana.id,
+    members: [
+      { user: users.ana, inGroup: 'leader' },
+      { user: users.mihai, inGroup: 'member' },
+      { user: users.ioana, inGroup: 'member' },
+      { user: users.redactor, inGroup: 'member' },
+    ],
+  },
+];
+
+const mustManageGroup = (g: GroupInfo) => {
+  const me = currentUser();
+  if (me.role !== 'manager' && me.id !== g.leaderId) throw new ApiError('Doar managerul sau liderul grupului.', 403);
+};
+
 /** Synthetic phones for the Dispozitive screen. */
 let devices: DeviceInfo[] = [
   { id: 'd-ana', user: users.ana, name: 'Telefonul Anei', model: 'Pixel 8', status: 'active', lastSeen: new Date().toISOString(), isCurrent: true },
@@ -176,6 +197,51 @@ let devices: DeviceInfo[] = [
 ];
 
 export const mockClient: ApiClient = {
+  async listGroups() {
+    const me = currentUser();
+    return delay(structuredClone(me.role === 'manager' ? groups : groups.filter((g) => g.members.some((m) => m.user.id === me.id))));
+  },
+  async listDirectory() {
+    return delay(Object.values(users));
+  },
+  async createGroup(name, leaderId, memberIds) {
+    if (currentUser().role !== 'manager') throw new ApiError('Doar managerul creează grupuri.', 403);
+    if (groups.some((g) => g.name.toLowerCase() === name.trim().toLowerCase())) throw new ApiError('Există deja un grup cu acest nume.', 409);
+    const all = Object.values(users) as UserSummary[];
+    const leader = all.find((u) => u.id === leaderId);
+    if (!leader || leader.type !== 'human') throw new ApiError('Liderul trebuie să fie un utilizator uman activ.', 422);
+    const g: GroupInfo = {
+      id: `g-${Date.now()}`,
+      name: name.trim(),
+      leaderId,
+      members: [
+        { user: leader, inGroup: 'leader' },
+        ...all.filter((u) => memberIds.includes(u.id) && u.id !== leaderId).map((user) => ({ user, inGroup: 'member' as const })),
+      ],
+    };
+    groups = [...groups, g];
+    return delay(structuredClone(g));
+  },
+  async addGroupMember(groupId, userId) {
+    const g = groups.find((x) => x.id === groupId);
+    if (!g) throw new ApiError('Grupul nu există.', 404);
+    mustManageGroup(g);
+    if (g.members.some((m) => m.user.id === userId)) throw new ApiError('Utilizatorul este deja membru al grupului.', 409);
+    const user = (Object.values(users) as UserSummary[]).find((u) => u.id === userId);
+    if (!user) throw new ApiError('Utilizatorul nu există.', 422);
+    if (currentUser().role !== 'manager' && !['member', 'agent'].includes(user.role))
+      throw new ApiError('Liderul poate adăuga doar membri sau agenți.', 403);
+    g.members.push({ user, inGroup: 'member' });
+    return delay(structuredClone(g));
+  },
+  async removeGroupMember(groupId, userId) {
+    const g = groups.find((x) => x.id === groupId);
+    if (!g) throw new ApiError('Grupul nu există.', 404);
+    mustManageGroup(g);
+    if (userId === g.leaderId) throw new ApiError('Liderul nu poate fi scos din propriul grup.', 422);
+    g.members = g.members.filter((m) => m.user.id !== userId);
+    return delay(undefined);
+  },
   async listDevices() {
     return delay(structuredClone(devices));
   },

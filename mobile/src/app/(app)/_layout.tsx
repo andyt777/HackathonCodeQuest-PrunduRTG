@@ -35,6 +35,7 @@ export default function AppLayout() {
       <Stack.Screen name="meet" options={{ headerShown: false, title: 'Ședință' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notificări', headerRight: () => null }} />
       <Stack.Screen name="devices" options={{ title: 'Dispozitive' }} />
+      <Stack.Screen name="groups" options={{ title: 'Grupuri' }} />
       <Stack.Screen name="alerts/[id]" options={{ title: 'Alertă Santinela' }} />
       <Stack.Screen name="settings" options={{ title: 'Setări' }} />
       <Stack.Screen name="journal" options={{ title: 'Jurnal local' }} />

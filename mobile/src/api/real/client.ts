@@ -39,6 +39,7 @@ import type {
   WebEdge,
   WebNode,
   DeviceInfo,
+  GroupInfo,
 } from '@/api/types';
 import { subscribe as subscribeLive, toNotifications, type NotificationDto } from '@/api/real/realtime';
 import { useSession } from '@/store/session';
@@ -209,6 +210,16 @@ type RankingDto = {
   weights: { skills: number; load: number; approval: number; has_key: number };
 };
 type ProposalDto = { id: string; task_id: string; status: string; auto: boolean; created_at: string; ranking: RankingDto };
+
+const toGroup = (g: GroupDto): GroupInfo => ({
+  id: g.id,
+  name: g.name,
+  leaderId: g.leader_id,
+  members: g.members.map((m) => ({
+    user: summary({ id: m.user_id, type: m.type, name: m.name, role: m.role, clearance: m.clearance }),
+    inGroup: m.role_in_group,
+  })),
+});
 
 type DeviceDto = { id: string; user_id: string; name: string; model: string; status: string; last_seen: string; is_current: boolean };
 const toDevice = (d: DeviceDto, user: UserSummary): DeviceInfo => ({
@@ -626,6 +637,30 @@ export const realClient: ApiClient = {
       delegationLimit: c.delegation_limit,
       closed: c.closed,
     } satisfies TaskCircle;
+  },
+
+  // --- Grupuri (E3 endpoints) ---
+  async listGroups() {
+    invalidateCaches();
+    return (await groups()).map(toGroup);
+  },
+  async listDirectory() {
+    const list = await apiFetch<{ id: string; name: string; type: string; role: string; clearance: string; status: string }[]>('/users');
+    return list.filter((u) => u.status === 'active').map(summary);
+  },
+  async createGroup(name, leaderId, memberIds) {
+    const g = await apiFetch<GroupDto>('/groups', { method: 'POST', body: { name, leader_id: leaderId, member_ids: memberIds } });
+    invalidateCaches();
+    return toGroup(g);
+  },
+  async addGroupMember(groupId, userId) {
+    const g = await apiFetch<GroupDto>(`/groups/${groupId}/members`, { method: 'POST', body: { user_id: userId } });
+    invalidateCaches();
+    return toGroup(g);
+  },
+  async removeGroupMember(groupId, userId) {
+    await apiFetch<void>(`/groups/${groupId}/members/${userId}`, { method: 'DELETE' });
+    invalidateCaches();
   },
 
   // --- Dispozitive (E1 endpoints) ---
