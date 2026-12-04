@@ -15,6 +15,7 @@ from app.core.db import get_session
 from app.core.errors import register_error_handlers
 from app.core.rate_limit import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.tasks.router import router as tasks_router
 from app.users.router import router as users_router
 
 settings = get_settings()
@@ -46,6 +47,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(devices_router)
 app.include_router(audit_router)
+app.include_router(tasks_router)
 
 
 @app.get("/health", tags=["system"])

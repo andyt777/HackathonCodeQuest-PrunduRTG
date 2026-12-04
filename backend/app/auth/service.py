@@ -1,5 +1,8 @@
 """Authentication use cases: register, login, refresh (with rotation), logout, device revocation."""
 
+import base64
+import hashlib
+import hmac
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -9,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
 from app.auth.models import Device, RefreshToken
-from app.auth.schemas import DeviceInfo, LoginRequest, RegisterRequest, TokenPair
+from app.auth.schemas import DeviceInfo, LoginRequest, PreloginResponse, RegisterRequest, TokenPair
 from app.core.config import get_settings
 from app.core.errors import Conflict, Unauthorized
 from app.core.security import (
@@ -23,6 +26,17 @@ from app.core.security import (
 from app.users.models import User
 
 INVALID_CREDENTIALS = "Email sau parolă greșite."
+
+
+async def prelogin(session: AsyncSession, email: str) -> PreloginResponse:
+    """Returns the KDF salt for an email. Unknown emails get a fake salt that is stable
+    (HMAC of the email under a server key), so the answer does not reveal whether the
+    account exists."""
+    salt = await session.scalar(select(User.kdf_salt).where(User.email == email, User.type == "human"))
+    if salt is None:
+        key = hashlib.sha256(b"RETEAUA-prelogin-v1" + get_settings().require_jwt_secret().encode()).digest()
+        salt = hmac.new(key, email.encode(), hashlib.sha256).digest()[:16]
+    return PreloginResponse(salt=base64.b64encode(salt).decode())
 
 
 async def _issue_tokens(session: AsyncSession, user: User, device: Device) -> TokenPair:
@@ -74,7 +88,7 @@ async def register(session: AsyncSession, req: RegisterRequest) -> TokenPair:
     user = User(
         name=req.name.strip(),
         email=req.email,
-        password_hash=hash_password(req.password),
+        password_hash=hash_password(req.auth_key),
         ecdh_public_key=req.public_keys.ecdh,
         mlkem_public_key=req.public_keys.mlkem,
         sign_public_key=req.public_keys.sign,
@@ -103,7 +117,7 @@ async def register(session: AsyncSession, req: RegisterRequest) -> TokenPair:
 async def login(session: AsyncSession, req: LoginRequest) -> TokenPair:
     user = await session.scalar(select(User).where(User.email == req.email))
     # verify_password runs a full argon2 check even for unknown emails (constant-ish time).
-    if not verify_password(user.password_hash if user else None, req.password) or user is None:
+    if not verify_password(user.password_hash if user else None, req.auth_key) or user is None:
         await audit.record(
             session, action="auth.login", decision="deny",
             actor_id=user.id if user else None, actor_type="human" if user else "anonymous",
@@ -121,7 +135,7 @@ async def login(session: AsyncSession, req: LoginRequest) -> TokenPair:
         raise Unauthorized("user_inactive", "Contul este suspendat.")
 
     if password_needs_rehash(user.password_hash or ""):
-        user.password_hash = hash_password(req.password)
+        user.password_hash = hash_password(req.auth_key)
 
     device = await _device_for_login(session, user, req.device)
     tokens = await _issue_tokens(session, user, device)

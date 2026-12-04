@@ -10,6 +10,8 @@ from app.audit.service import GENESIS_HASH, canonical_json, compute_hash
 from app.core.db import SessionLocal
 from tests.helpers import make_user
 
+WRONG_KEY = "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c="
+
 
 def test_canonical_json_is_order_independent():
     assert canonical_json({"b": 1, "a": "ă"}) == canonical_json({"a": "ă", "b": 1}) == '{"a":"ă","b":1}'
@@ -36,7 +38,7 @@ async def test_actions_are_chained(client: AsyncClient):
 async def test_failed_login_is_audited_as_deny(client: AsyncClient):
     user = await make_user(client)
     await client.post(
-        "/auth/login", json={"email": user["email"], "password": "gresita-gresita", "device": {"name": "x", "model": "y"}}
+        "/auth/login", json={"email": user["email"], "auth_key": WRONG_KEY, "device": {"name": "x", "model": "y"}}
     )
     async with SessionLocal() as s:
         last = await s.scalar(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(1))
