@@ -1,4 +1,6 @@
 {
+  "venvPath": "backend",
+  "venv": ".venv",
   "executionEnvironments": [{ "root": "backend" }],
-  "exclude": ["mobile", "**/node_modules", "**/__pycache__"]
+  "exclude": ["mobile", "**/node_modules", "**/__pycache__", "backend/.venv"]
 }
