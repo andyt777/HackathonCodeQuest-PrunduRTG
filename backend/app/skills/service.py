@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
+from app.core import events
 from app.skills.models import Skill, UserSkill
 
 LEVEL_UP_APPROVALS = 5
@@ -94,6 +95,10 @@ async def record_outcome(session: AsyncSession, user_id: uuid.UUID, skill_id: uu
         await audit.record(
             session, action="skill.auto_changed", actor_type="system", resource_type="user", resource_id=user_id,
             payload={"skill_id": str(skill_id), "from": before, "to": us.level},
+        )
+        # The leader is notified and may override (spec §7).
+        await events.emit(
+            session, "skill.changed", target_ids=[user_id], skill_id=str(skill_id), **{"from": before, "to": us.level}
         )
     us.history = history
     us.updated_at = datetime.now(UTC)

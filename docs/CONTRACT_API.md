@@ -251,3 +251,35 @@ Locul unde se leagă de UI: clientul real (`mobile/src/api/http.ts`) decripteaz�
 ### Pânza
 - `GET /graph` → `{ "nodes": [{ "user", "load", "active_tasks", "approval_rate|null", "skills", "fingerprint" }], "edges": [{ "from", "to", "count" }] }` – încărcarea și rata de aprobare sunt 0/null pentru membri (date personale, doar manager/lider).
 - `GET /graph?task_id=…` → `{ "task_id", "classification", "key_version", "key_holders", "former_holders", "chain": [ChainNode în snake_case], "delegation_count", "delegation_limit", "closed" }`
+
+## Evenimente pentru notificări (`notifications.emit`) – stabilit Andy ↔ David
+
+Taskurile, delegarea, dispozitivele și competențele **emit** evenimente prin `backend/app/core/events.py`.
+Notificările și WebSocket-ul doar **ascultă** – nimeni nu scrie în folderul celuilalt.
+
+```python
+from app.core import events
+from app.tasks.participants import participants, ChainRole   # tot lanțul unui task, cu rolurile
+
+@events.in_transaction            # în aceeași tranzacție cu acțiunea: rândurile din `notifications`
+async def store(session, ev): ...  # se salvează împreună cu acțiunea, sau deloc
+
+@events.after_commit              # doar după ce acțiunea s-a salvat: push pe WebSocket
+async def push(ev): ...
+```
+`Event`: `type`, `task_id`, `actor_id`, `target_ids` (pe cine privește direct), `data`, `at`, `id`. **Fără conținut în clar.**
+
+| `type` | Când | `target_ids` | `data` |
+|---|---|---|---|
+| `task.assigned` | task de grup creat (→ lider), subtask creat (→ executant) | noul executant | `parent_id?` |
+| `task.delegated` | delegare | noii executanți | `group_id`, `delegation_count`, `by_dispatcher` |
+| `task.accepted` · `task.refused` · `task.started` · `task.submitted` | executantul își mută taskul | cine i-a delegat taskul | `from`, `to` |
+| `task.sent_back` | revizorul îl trimite înapoi la lucru | cine i-a delegat | `from`, `to` |
+| `task.approved` + `task.completed` | aprobare | cine i-a delegat | – (pentru „tot lanțul” folosește `participants()`) |
+| `task.parent_completed` | taskul principal s-a închis automat | – (folosește `participants()`) | `subtasks_done` |
+| `task.cancelled` · `task.withdrawn` · `task.rekeyed` | anulare (și în cascadă) · retragere · închiderea cercului | – / destinatarul retras / cine păstrează cheia | `cascade_from?` · – · `key_version`, `removed` |
+| `device.revoked` | dispozitiv revocat | proprietarul | `device_id` |
+| `skill.changed` | nivel schimbat automat | utilizatorul (anunță liderul) | `skill_id`, `from`, `to` |
+
+`participants(session, task)` → `{user_id: {creator | delegator | executor | leader}}`, pentru mesajele pe rol din spec §8
+(„Taskul tău a fost aprobat”, „Taskul delegat de tine lui Mihai e finalizat”, „Un task din grupul tău e finalizat”).
