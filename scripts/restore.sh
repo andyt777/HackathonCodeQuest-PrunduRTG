@@ -21,5 +21,7 @@ docker compose exec -T db sh -c '
     -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\" WITH (FORCE)" \
     -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$POSTGRES_USER\""'
 docker compose exec -T db sh -c 'pg_restore --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "${file}"
+# Bring the schema up to date in case the backup predates the latest migrations.
+docker compose run --rm migrate
 docker compose start api
 echo "Restaurare finalizată."

@@ -1,11 +1,31 @@
 name: reteaua
 
-# Usage: cp .env.example .env  (then edit secrets)  &&  docker compose up -d --build
+# Usage:  copy .env.example to .env, fill in the secrets, then
+#   docker compose up -d --build          # db + migrate (one-shot) + api + backup
+#   docker compose run --rm test          # test suite (separate image with dev tools)
 
 x-db-env: &db-env
   POSTGRES_DB: ${POSTGRES_DB:-reteaua}
   POSTGRES_USER: ${POSTGRES_USER:-reteaua}
   POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+# Runtime settings shared by the API and the test runner.
+x-app-env: &app-env
+  ENVIRONMENT: ${ENVIRONMENT:-development}
+  # Restricted role: ordinary DML, but only INSERT/SELECT on audit_events.
+  DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-reteaua_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-reteaua}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+  JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (min 32 random characters)}
+  ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
+  REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
+  RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-5/minute}
+
+# Schema-owner credentials. Given ONLY to the one-shot migrate job and the test runner,
+# never to the long-running API process.
+x-owner-env: &owner-env
+  MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-reteaua}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-reteaua}
+  APP_DB_USER: ${APP_DB_USER:-reteaua_app}
+  APP_DB_PASSWORD: ${APP_DB_PASSWORD}
 
 services:
   db:
@@ -23,18 +43,42 @@ services:
       timeout: 5s
       retries: 10
 
-  api:
+  migrate:
     build: ./backend
-    restart: unless-stopped
+    image: reteaua-api
     depends_on:
       db:
         condition: service_healthy
     environment:
+      <<: *owner-env
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-reteaua}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-reteaua}
-      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    image: reteaua-api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment: *app-env
     ports:
-      - "${API_PORT:-8000}:8000"
+      # Localhost only: reached by the Android emulator (10.0.2.2) and by the cloudflared tunnel.
+      - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"
+
+  test:
+    profiles: ["test"]
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    image: reteaua-api-test
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: [*app-env, *owner-env]
+    command: ["pytest", "-q"]
 
   backup:
     image: postgres:16-alpine

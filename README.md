@@ -34,10 +34,14 @@ curl http://localhost:8000/health      # {"status":"ok","database":"ok"}
 ```
 Documentația API (OpenAPI): <http://localhost:8000/docs>
 
-Teste:
+Teste (container separat cu unelte de test; rulează pe o bază `<db>_test`, recreată la fiecare rulare):
 ```bash
-docker compose exec api pytest -q
+docker compose run --rm test
 ```
+
+Serviciile: `db` (PostgreSQL), `migrate` (aplică migrările cu rolul owner și se oprește), `api` (rulează doar cu rolul restricționat al aplicației), `backup`.
+
+Secrete obligatorii (vezi `.env.example`): `POSTGRES_PASSWORD`, `APP_DB_PASSWORD` (rolul restricționat al aplicației), `JWT_SECRET` (minim 32 de caractere).
 
 ### Mobil
 ```bash
@@ -59,15 +63,15 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 | # | Criteriu | Puncte | Fișiere | Stare |
 |---|---|---|---|---|
 | 1 | Server (API) + client mobil cu UI intuitiv | 5 | `backend/app/main.py`, `mobile/src/app/` | E0 schelet |
-| 2 | Endpoint-uri: înregistrare, autentificare, taskuri | 4 | – | E1, E3 |
-| 3 | Comunicare client–server securizată | 5 | `backend/app/core/security_headers.py` | E0 parțial, E1, E7 |
-| 4 | Autentificare / înregistrare | 5 | – | E1, E7 |
+| 2 | Endpoint-uri: înregistrare, autentificare, taskuri | 4 | `backend/app/auth/router.py`, `backend/app/users/router.py` | E1 ✔ (auth), E3 (taskuri) |
+| 3 | Comunicare client–server securizată | 5 | `backend/app/core/security.py` (JWT), `core/rate_limit.py`, `core/security_headers.py` | E1 ✔, E7 (HTTPS/WSS) |
+| 4 | Autentificare / înregistrare | 5 | `backend/app/auth/service.py` (argon2id, refresh rotit), `core/deps.py`, `core/authz.py` | E1 ✔, E7 (biometrie) |
 | 5 | Confidențialitate, integritate, autenticitate, disponibilitate | 6 | `docker-compose.yml` (backup), `scripts/backup.sh`, `scripts/restore.sh` | E0 parțial, E7 |
 | 6 | Grupuri + creare task | 5 | – | E3 |
 | 7 | Delegare: max 3, nu către cine l-a primit deja | 5 | – | E4 |
 | 8 | Lanțul de delegare vizual | 10 | – | E6 |
 | 9 | Notificări la finalizare | 10 | – | E5 |
-| 10 | Audit local și pe server | 5 | – | E1, E7 |
+| 10 | Audit local și pe server | 5 | `backend/app/audit/service.py` (hash-chain), `alembic/versions/0002_auth_audit.py` (append-only) | E1 ✔ server, E7 local |
 | 11 | Criptare end-to-end ≥ 128 biți | 20 | – | E2, E4 |
 | 12 | Prezentare + versionare | 20 | istoric git, `docs/` | continuu |
 
