@@ -12,7 +12,7 @@ import type {
   WebNode,
 } from '../types';
 import { folderSeed, proposalInputs, taskContent, tasks, users } from './data';
-import { profileOf, propose, teamMembers } from './dispatcher';
+import { profileOf, propose, rankCandidates, teamMembers } from './dispatcher';
 import {
   bindCurrentUser,
   delegatorOf,
@@ -124,7 +124,14 @@ function allowedActions(t: TaskSummary): TaskAction[] {
   const done = t.status === 'finalizat' || t.status === 'anulat';
   const out: TaskAction[] = [];
   if (mine?.status === 'pending') out.push('accept', 'refuse');
-  if (mine?.status === 'accepted' && !delegatedOn && (t.status === 'acceptat' || t.status === 'in_lucru' || t.status === 'nou')) {
+  // A task with subtasks closes by itself when they are all done: it is never submitted by hand.
+  const hasSubtasks = tasks.some((x) => x.parentId === t.id);
+  if (
+    mine?.status === 'accepted' &&
+    !delegatedOn &&
+    !hasSubtasks &&
+    (t.status === 'acceptat' || t.status === 'in_lucru' || t.status === 'nou')
+  ) {
     out.push('submit');
   }
   if (t.status === 'in_revizuire' && (delegatedOn || me.role === 'leader' || t.creatorId === me.id)) {
@@ -162,6 +169,78 @@ export const mockClient: ApiClient = {
 
   async listTeam() {
     return delay(teamMembers());
+  },
+
+  async suggestAssignees(parentId, category) {
+    const parent = tasks.find((x) => x.id === parentId);
+    if (!parent) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    const holders = circleOf(parent).keyHolders;
+    const ranked = rankCandidates({
+      id: 'preview',
+      title: '',
+      category,
+      estimateHours: 3,
+      priority: parent.priority,
+      classification: parent.classification,
+      deadline: parent.deadline,
+      delegationCount: 0,
+      delegationLimit: 3,
+      keyHolders: holders,
+      alreadyAssigned: [currentUser().id],
+    });
+    return delay([ranked.best, ...ranked.alternatives].filter(Boolean));
+  },
+
+  async splitTask(parentId, items) {
+    const parent = tasks.find((x) => x.id === parentId);
+    if (!parent) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    if (parent.status === 'finalizat') throw new ApiError('Taskul e deja finalizat.', 409);
+    if (!items.length) throw new ApiError('Adaugă cel puțin un subtask.', 422);
+    const me = currentUser();
+    const team = [...teamMembers(), users.maria];
+    for (const it of items) {
+      if (!it.title.trim()) throw new ApiError('Fiecare subtask are nevoie de un titlu.', 422);
+      if (new Date(it.deadline) > new Date(parent.deadline)) {
+        throw new ApiError('Termenul subtaskului nu poate depăși termenul taskului părinte.', 422);
+      }
+      const who = team.find((u) => u.id === it.assigneeId);
+      if (!who) throw new ApiError('Responsabilul nu face parte din grup.', 404);
+      if (LEVEL[who.clearance] < LEVEL[parent.classification]) {
+        throw new ApiError(`${who.name.split(' ')[0]} nu are clearance pentru acest task.`, 403);
+      }
+    }
+    const now = new Date().toISOString();
+    for (const it of items) {
+      const who = team.find((u) => u.id === it.assigneeId)!;
+      const id = `t-s${seq++}`;
+      tasks.push({
+        id,
+        parentId,
+        groupId: parent.groupId,
+        groupName: parent.groupName,
+        creatorId: me.id,
+        status: 'nou',
+        priority: parent.priority,
+        classification: parent.classification,
+        deadline: it.deadline,
+        title: it.title.trim(),
+        delegationCount: 1,
+        delegationLimit: 3,
+        circleSize: 2,
+        keyVersion: 1,
+        chain: [
+          { user: me, delegatedById: null, status: 'creator', at: now },
+          { user: who, delegatedById: me.id, status: who.type === 'agent' ? 'accepted' : 'pending', at: now },
+        ],
+        subtasks: { total: 0, done: 0 },
+        source: 'manual',
+        isSynthetic: true,
+      });
+      notify({ type: 'task.assigned', taskId: id, actor: me }, [
+        { user: who, body: `Ai primit un task nou de la ${me.name.split(' ')[0]}` },
+      ]);
+    }
+    return delay({ created: items.length });
   },
 
   async listNotifications() {

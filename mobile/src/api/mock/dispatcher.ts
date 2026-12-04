@@ -106,3 +106,8 @@ export function profileOf(userId: string) {
       }
     : undefined;
 }
+
+/** Ranked eligible candidates for a task shape (used by the split screen). */
+export function rankCandidates(task: TaskInput) {
+  return propose('rank', task);
+}
