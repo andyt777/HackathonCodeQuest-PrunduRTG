@@ -91,14 +91,14 @@ export function Folder({ open, clock, bump, label, sublabel, onPress, disabled }
           <Ellipse cx={(FOLDER_W + 120) / 2} cy={60} rx={(FOLDER_W + 120) / 2} ry={60} fill="url(#folderGlow)" />
         </Svg>
         <View style={styles.tab} />
-        <LinearGradient colors={['#222C40', '#141A27']} style={styles.back} />
+        <LinearGradient colors={['#2E2720', '#1C1814']} style={styles.back} />
         <Animated.View style={[styles.paper, styles.paperBack, paperBack]} />
         <Animated.View style={[styles.paper, paperFront]}>
-          <LinearGradient colors={['#F4F7FB', '#C9D3E3']} style={StyleSheet.absoluteFill} />
+          <LinearGradient colors={['#F7F1E8', '#DCCFBD']} style={StyleSheet.absoluteFill} />
         </Animated.View>
         <Animated.View style={[styles.front, flapStyle]}>
           <LinearGradient
-            colors={['#3A4866', '#212A3F']}
+            colors={['#4F4337', '#2C251E']}
             style={[StyleSheet.absoluteFill, { borderRadius: 20 }]}
           />
           <View style={styles.label}>
@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderTopLeftRadius: 15,
     borderTopRightRadius: 15,
-    backgroundColor: '#222C40',
+    backgroundColor: '#2E2720',
   },
   back: { position: 'absolute', left: 0, right: 0, top: 16, bottom: 0, borderRadius: 18 },
   paper: {
@@ -134,7 +134,7 @@ const styles = StyleSheet.create({
     borderRadius: 9,
     overflow: 'hidden',
   },
-  paperBack: { left: 28, right: 28, top: 28, backgroundColor: '#B9C4D6' },
+  paperBack: { left: 28, right: 28, top: 28, backgroundColor: '#CDBFA9' },
   front: {
     position: 'absolute',
     left: -7,
@@ -144,8 +144,8 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     transformOrigin: ['50%', '100%', 0],
     borderWidth: 1,
-    borderColor: 'rgba(201,210,227,0.16)',
-    borderTopColor: 'rgba(201,210,227,0.32)',
+    borderColor: 'rgba(217,205,187,0.16)',
+    borderTopColor: 'rgba(217,205,187,0.32)',
   },
   label: { position: 'absolute', left: 24, bottom: 20 },
   labelText: { color: colors.text, fontSize: 16, fontWeight: '600' },

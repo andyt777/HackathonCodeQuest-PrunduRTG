@@ -288,7 +288,7 @@ function Chips({
 }
 
 const styles = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(3,4,8,0.66)' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(8,6,4,0.66)' },
   kav: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     maxHeight: '88%',
