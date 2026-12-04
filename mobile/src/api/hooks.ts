@@ -197,3 +197,19 @@ export function useDecideSuggestion(meetingId: string) {
     },
   });
 }
+
+export function useDelegationCandidates(taskId: string) {
+  return useQuery({ queryKey: ['candidates', taskId], queryFn: () => api.getDelegationCandidates(taskId) });
+}
+
+export function useDelegateTask(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, note }: { userId: string; note: string }) => api.delegateTask(taskId, userId, note),
+    onSuccess: () => {
+      for (const key of [['candidates', taskId], ['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.teamWeb, queryKeys.activity]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}

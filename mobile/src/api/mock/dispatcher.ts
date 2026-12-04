@@ -111,3 +111,16 @@ export function profileOf(userId: string) {
 export function rankCandidates(task: TaskInput) {
   return propose('rank', task);
 }
+
+/** Every eligible candidate (best first) + the ineligible ones with their reason. */
+export function rankAll(task: TaskInput) {
+  const ineligible: DispatchProposal['ineligible'] = [];
+  const eligible: DispatchCandidate[] = [];
+  for (const p of PROFILES) {
+    if (task.alreadyAssigned.includes(p.user.id)) ineligible.push({ user: p.user, reason: 'a primit deja taskul' });
+    else if (LEVEL[p.user.clearance] < LEVEL[task.classification]) ineligible.push({ user: p.user, reason: 'clearance insuficient' });
+    else eligible.push(candidate(p, task));
+  }
+  eligible.sort((a, b) => b.score - a.score);
+  return { eligible, ineligible };
+}

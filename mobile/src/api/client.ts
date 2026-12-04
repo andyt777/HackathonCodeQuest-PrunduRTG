@@ -15,6 +15,7 @@ import type {
   SuggestionApproval,
   AppEvent,
   AppNotification,
+  DelegationOptions,
   DispatchCandidate,
   DispatchProposal,
   FolderTask,
@@ -84,6 +85,10 @@ export interface ApiClient {
   /** Creates the encrypted task on the phone (subtask delegated now, or into the Dosar), then approves. */
   approveMeetingSuggestion(meetingId: string, suggestionId: string, approval: SuggestionApproval): Promise<MeetingSuggestion>;
   rejectMeetingSuggestion(meetingId: string, suggestionId: string): Promise<MeetingSuggestion>;
+  /** Who the task can go to (rules applied by the server), best first. */
+  getDelegationCandidates(taskId: string): Promise<DelegationOptions>;
+  /** Delegate: max 3 per task, never to someone who already received it, clearance checked (§7). */
+  delegateTask(taskId: string, userId: string, note: string): Promise<{ message: string }>;
   /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
   sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }

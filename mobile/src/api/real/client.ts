@@ -429,6 +429,16 @@ export const realClient: ApiClient = {
   },
 
   // --- notifications: E5 ---
+  // E4 (andyt777): GET /tasks/{id}/delegation-candidates and POST /tasks/{id}/delegate,
+  // shapes in docs/CONTRACT_API.md §3. The delegate call must wrap the task key for the new
+  // participant on the phone (openTaskKey → wrapKeyFor) before sending.
+  async getDelegationCandidates() {
+    throw LATER('E4');
+  },
+  async delegateTask() {
+    throw LATER('E4');
+  },
+
   async listNotifications() {
     return [];
   },

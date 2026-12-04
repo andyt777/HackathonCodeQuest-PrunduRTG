@@ -305,3 +305,12 @@ export type SuggestionApproval = {
   deadline: string | null;
   target: SuggestionTarget;
 };
+
+/** `GET /tasks/{id}/delegation-candidates` (spec §7): the Dispatcher's ranking + who is filtered out and why. */
+export type DelegationOptions = {
+  candidates: DispatchCandidate[];
+  ineligible: IneligibleCandidate[];
+  weights: DispatchWeights;
+  delegationCount: number;
+  delegationLimit: number;
+};

@@ -12,7 +12,7 @@ import type {
   WebNode,
 } from '../types';
 import { folderSeed, proposalInputs, taskContent, tasks, users } from './data';
-import { profileOf, propose, rankCandidates, teamMembers } from './dispatcher';
+import { profileOf, propose, rankAll, rankCandidates, teamMembers, WEIGHTS } from './dispatcher';
 import {
   bindCurrentUser,
   delegatorOf,
@@ -254,6 +254,55 @@ export const mockClient: ApiClient = {
       ]);
     }
     return delay({ created: items.length });
+  },
+
+  async getDelegationCandidates(taskId) {
+    const t = tasks.find((x) => x.id === taskId);
+    if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    const { eligible, ineligible } = rankAll({
+      id: t.id,
+      title: t.title,
+      category: 'Contracte',
+      estimateHours: 3,
+      priority: t.priority,
+      classification: t.classification,
+      deadline: t.deadline,
+      delegationCount: t.delegationCount,
+      delegationLimit: t.delegationLimit,
+      keyHolders: circleOf(t).keyHolders,
+      // Rule 2: nobody who already appears in the chain can receive it again.
+      alreadyAssigned: t.chain.map((n) => n.user.id),
+    });
+    return delay({
+      candidates: eligible.slice(0, 5),
+      ineligible,
+      weights: WEIGHTS,
+      delegationCount: t.delegationCount,
+      delegationLimit: t.delegationLimit,
+    });
+  },
+
+  async delegateTask(taskId, userId, note) {
+    const t = tasks.find((x) => x.id === taskId);
+    if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    const me = currentUser();
+    const who = [...teamMembers(), users.maria, users.ana].find((u) => u.id === userId);
+    if (!who) throw new ApiError('Persoana nu face parte din grup.', 404);
+    // The three rules of §7, checked like the server does, with the exact Romanian messages.
+    if (t.delegationCount >= t.delegationLimit) {
+      throw new ApiError(`Taskul a fost deja delegat de ${t.delegationLimit} ori, limita maximă.`, 409);
+    }
+    if (t.chain.some((n) => n.user.id === userId)) throw new ApiError('Nu poți delega cuiva care a primit deja taskul.', 409);
+    if (LEVEL[who.clearance] < LEVEL[t.classification]) {
+      throw new ApiError(`${who.name.split(' ')[0]} nu are clearance pentru un task ${t.classification === 'secret' ? 'secret' : 'confidențial'}.`, 403);
+    }
+    t.chain.push({ user: who, delegatedById: me.id, status: who.type === 'agent' ? 'accepted' : 'pending', at: new Date().toISOString() });
+    t.delegationCount += 1;
+    if (note.trim()) (taskContent[t.id] ??= { description: '', notes: {} }).notes[who.id] = note.trim();
+    notify({ type: 'task.assigned', taskId: t.id, actor: me }, [
+      { user: who, body: `Ai primit un task nou de la ${me.name.split(' ')[0]}` },
+    ]);
+    return delay({ message: `Delegat lui ${who.name.split(' ')[0]} · ${t.delegationCount}/${t.delegationLimit} delegări` });
   },
 
   async listNotifications() {
