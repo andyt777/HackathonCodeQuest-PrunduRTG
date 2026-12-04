@@ -44,6 +44,10 @@ def _owns(u: Subject, r: Resource | None) -> bool:
     return r is not None and r.owner_id is not None and r.owner_id == u.id
 
 
+def _participates(u: Subject, r: Resource | None) -> bool:
+    return r is not None and u.id in r.attrs.get("participant_ids", ())
+
+
 Rule = Callable[[Subject, Resource | None], bool]
 
 POLICIES: dict[str, Rule] = {
@@ -60,6 +64,13 @@ POLICIES: dict[str, Rule] = {
     "device.revoke": lambda u, r: _is_manager(u) or (_is_human(u) and _owns(u, r)),
     # Verifying the audit chain exposes metadata of all users: managers only.
     "audit.verify": lambda u, r: _is_manager(u),
+    # Meetings (spec §6, §11): leaders and managers organise them; participants and
+    # managers can read them; only the organizer records, ends and decides on suggestions.
+    "meeting.create": lambda u, r: _is_human(u) and u.role in ("leader", "manager"),
+    "meeting.list": lambda u, r: _is_human(u),
+    "meeting.read": lambda u, r: _is_human(u) and (_owns(u, r) or _is_manager(u) or _participates(u, r)),
+    "meeting.record": lambda u, r: _is_human(u) and _owns(u, r),
+    "meeting.decide": lambda u, r: _is_human(u) and _owns(u, r),
 }
 
 
