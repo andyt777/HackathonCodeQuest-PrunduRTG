@@ -31,8 +31,17 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-reteaua}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-reteaua}
+      # Runtime connection: restricted role (only INSERT/SELECT on audit_events).
+      DATABASE_URL: postgresql+asyncpg://${APP_DB_USER:-reteaua_app}:${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}@db:5432/${POSTGRES_DB:-reteaua}
+      # Migrations (alembic) run as the schema owner.
+      MIGRATION_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-reteaua}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-reteaua}
+      APP_DB_USER: ${APP_DB_USER:-reteaua_app}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (min 32 characters)}
+      ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
+      REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
+      RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-5/minute}
     ports:
       - "${API_PORT:-8000}:8000"
 
