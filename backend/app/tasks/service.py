@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
 from app.core.authz import Decision, Resource, authorize
-from app.core import events
+from app.core import events, signatures
 from app.core.config import get_settings
 from app.core.deps import Principal, require
 from app.core.errors import AppError, Conflict
@@ -169,6 +169,23 @@ def _store_envelopes(session: AsyncSession, task_id: uuid.UUID, envelopes: list[
         )
 
 
+def create_fields(
+    task_id: uuid.UUID, classification: str, group_id: uuid.UUID | None, parent_id: uuid.UUID | None,
+    assignee_id: uuid.UUID, title: bytes, description: bytes,
+) -> dict:
+    """Signed description of a task creation (see app/core/signatures.py)."""
+    return {
+        "a": "task.create", "cls": classification, "grp": str(group_id) if group_id else "",
+        "h": signatures.sha256_hex(title, description), "par": str(parent_id) if parent_id else "",
+        "task": str(task_id), "to": str(assignee_id), "v": 1,
+    }
+
+
+def _sign_content(task: Task, signature: bytes | None, user_id: uuid.UUID, action: str) -> None:
+    if signature is not None:
+        task.content_signature, task.content_signed_by, task.content_signed_action = signature, user_id, action
+
+
 async def _category_id(session: AsyncSession, name: str | None) -> uuid.UUID | None:
     if not name:
         return None
@@ -209,11 +226,16 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
     assignee_id = group.leader_id if group and group.leader_id != user.id else user.id
     await _check_envelopes(session, body.envelopes, {user.id, assignee_id}, body.classification)
 
+    sig = await signatures.verify(
+        session, user, create_fields(body.id, body.classification, body.group_id, None, assignee_id, body.title, body.description),
+        body.signature, resource_type="task", resource_id=body.id,
+    )
     task = Task(
         id=body.id, creator_id=user.id, group_id=body.group_id, classification=body.classification,
         priority=body.priority, deadline=body.deadline, encrypted_title=body.title,
         encrypted_description=body.description, category_skill_id=await _category_id(session, body.category),
     )
+    _sign_content(task, body.signature, user.id, "task.create")
     session.add(task)
     await _flush_new_task(session)
     _store_envelopes(session, task.id, body.envelopes, user.id)
@@ -226,7 +248,7 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
         session, action="task.create", actor_id=user.id, device_id=principal.device.id,
         resource_type="task", resource_id=task.id,
         payload={"classification": task.classification, "group_id": str(body.group_id) if body.group_id else None,
-                 "assignee_id": str(assignee_id)},
+                 "assignee_id": str(assignee_id), "signature": sig},
     )
     if assignee_id != user.id:
         await events.emit(session, "task.assigned", task_id=task.id, actor_id=user.id, target_ids=[assignee_id])
@@ -257,12 +279,18 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
     await _ensure_new_id(session, body.id)
     await _check_envelopes(session, body.envelopes, {user.id, body.assignee_id}, body.classification)
 
+    sig = await signatures.verify(
+        session, user,
+        create_fields(body.id, body.classification, parent.group_id, parent.id, body.assignee_id, body.title, body.description),
+        body.signature, resource_type="task", resource_id=body.id,
+    )
     sub = Task(
         id=body.id, parent_id=parent.id, creator_id=user.id, group_id=parent.group_id,
         classification=body.classification, priority=body.priority, deadline=body.deadline,
         encrypted_title=body.title, encrypted_description=body.description,
         category_skill_id=await _category_id(session, body.category),
     )
+    _sign_content(sub, body.signature, user.id, "task.create")
     session.add(sub)
     await _flush_new_task(session)
     _store_envelopes(session, sub.id, body.envelopes, user.id)
@@ -270,7 +298,7 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
     await audit.record(
         session, action="task.create_subtask", actor_id=user.id, device_id=principal.device.id,
         resource_type="task", resource_id=sub.id,
-        payload={"parent_id": str(parent.id), "assignee_id": str(body.assignee_id)},
+        payload={"parent_id": str(parent.id), "assignee_id": str(body.assignee_id), "signature": sig},
     )
     await events.emit(
         session, "task.assigned", task_id=sub.id, actor_id=user.id, target_ids=[body.assignee_id],
@@ -295,6 +323,12 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
     await require(session, principal, action, facts.resource(task))
     if body.status == "refuzat" and body.reason is None:
         raise AppError(422, "reason_required", STATUS_ERRORS["refuzat"])
+    sig = await signatures.verify(
+        session, principal.user,
+        {"a": "task.status", "h": signatures.sha256_hex(body.reason or body.result or b""), "st": body.status,
+         "task": str(task.id), "v": task.key_version},
+        body.signature, resource_type="task", resource_id=task.id,
+    )
 
     now = _now()
     mine = (
@@ -348,17 +382,20 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
     task.status = body.status
     await audit.record(
         session, action=action, actor_id=principal.user.id, device_id=principal.device.id,
-        resource_type="task", resource_id=task.id, payload={"from": previous, "to": body.status},
+        resource_type="task", resource_id=task.id, payload={"from": previous, "to": body.status, "signature": sig},
     )
     delegators = sorted({a.delegated_by for a in mine if a.delegated_by != principal.user.id}, key=str)
     event_type = STATUS_EVENTS.get((previous, body.status))
     if event_type:
         await events.emit(
             session, event_type, task_id=task.id, actor_id=principal.user.id, target_ids=delegators,
-            **{"from": previous, "to": body.status},
+            seal_verified=sig["signed"], **{"from": previous, "to": body.status},
         )
     if body.status == "finalizat":
-        await events.emit(session, "task.completed", task_id=task.id, actor_id=principal.user.id)
+        # "sigiliu verificat" on the completion notification = the approval was signed and verified.
+        await events.emit(
+            session, "task.completed", task_id=task.id, actor_id=principal.user.id, seal_verified=sig["signed"]
+        )
     if body.status == "anulat":
         await _cascade_cancel(session, task)
     if body.status in FINAL and task.parent_id is not None:

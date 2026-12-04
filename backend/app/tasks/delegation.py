@@ -19,7 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
-from app.core import events
+from app.core import events, signatures
 from app.auth.models import Device
 from app.core.config import get_settings
 from app.core.deps import Principal, require
@@ -125,6 +125,13 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
         raise AppError(409, "already_received", "Nu îți poți delega singur taskul.")
 
     _check_envelopes(body.envelopes, {u.id for u in targets}, task.key_version)
+    # The signature covers the exact envelopes: the server cannot swap a recipient's key.
+    sig = await signatures.verify(
+        session, actor,
+        {"a": "task.delegate", "env": signatures.envelopes_hash(body.envelopes), "task": str(task.id),
+         "to": str(body.to_user_id) if body.to_user_id else f"group:{body.to_group_id}", "v": task.key_version},
+        body.signature, resource_type="task", resource_id=task.id,
+    )
 
     proposal: DispatchProposal | None = None
     if body.proposal_id:
@@ -170,6 +177,7 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
         payload={
             "to": [str(u.id) for u in targets], "group_id": str(group.id) if group else None,
             "delegation_count": task.delegation_count, "proposal_id": str(proposal.id) if proposal else None,
+            "signature": sig,
         },
     )
     await events.emit(
@@ -279,6 +287,12 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
     if principal.user.id not in keep:
         raise AppError(403, "forbidden", "Doar cine rămâne în cerc poate genera cheia nouă.")
     _check_envelopes(body.envelopes, keep, body.key_version)
+    sig = await signatures.verify(
+        session, principal.user,
+        {"a": "task.rekey", "h": signatures.sha256_hex(body.title, body.description, body.result or b""),
+         "task": str(task.id), "v": body.key_version},
+        body.signature, resource_type="task", resource_id=task.id,
+    )
 
     previous = (
         await session.scalars(
@@ -300,6 +314,10 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
     task.encrypted_title, task.encrypted_description = body.title, body.description
     task.encrypted_result = body.result
     task.circle_closed = True
+    # The new content is vouched for by whoever re-encrypted it (or by nobody, if unsigned).
+    task.content_signature = body.signature
+    task.content_signed_by = principal.user.id if body.signature else None
+    task.content_signed_action = "task.rekey" if body.signature else None
     # Workflow notes were encrypted with the old key: they are dropped rather than kept readable
     # by the people who just lost access.
     for a in (await session.scalars(select(TaskAssignment).where(TaskAssignment.task_id == task.id))).all():
@@ -311,6 +329,7 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
         resource_type="task", resource_id=task.id,
         payload={
             "key_version": task.key_version, "kept": len(keep), "previous_ciphertext_sha256": previous_hashes,
+            "signature": sig,
             "removed": sorted(str(u) for u in set(previous) - keep),
         },
     )

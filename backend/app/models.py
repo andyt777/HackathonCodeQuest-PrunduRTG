@@ -2,6 +2,7 @@
 
 from app.audit.models import AuditEvent
 from app.auth.models import Device, RefreshToken
+from app.core.signatures import Signature
 from app.dispatch.models import DispatchProposal
 from app.groups.models import Group, GroupMember
 from app.meetings.models import Meeting, MeetingChunk, MeetingParticipant, MeetingSuggestion
@@ -10,6 +11,6 @@ from app.tasks.models import Task, TaskAssignment, TaskKeyEnvelope
 from app.users.models import User
 
 __all__ = [
-    "AuditEvent", "Device", "DispatchProposal", "Skill", "UserSkill", "Group", "GroupMember", "Meeting", "MeetingChunk", "MeetingParticipant",
+    "AuditEvent", "Device", "Signature", "DispatchProposal", "Skill", "UserSkill", "Group", "GroupMember", "Meeting", "MeetingChunk", "MeetingParticipant",
     "MeetingSuggestion", "RefreshToken", "Task", "TaskAssignment", "TaskKeyEnvelope", "User",
 ]
