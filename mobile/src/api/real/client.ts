@@ -3,15 +3,17 @@
  * server. Task content arrives encrypted and is decrypted here, on the phone, right after
  * the request (docs/CONTRACT_API.md §7) – screens receive plain titles exactly as from the mock.
  *
- * Implemented on the server today (E1–E3): profile, tasks, detail, actions, subtasks, groups.
- * Not yet (return empty / explain): Dispatcher & proposals (E4), notifications (E5),
- * activity feed and indicators (E6/E11).
+ * Implemented on the server: profile, tasks, detail, actions, subtasks, groups (E1–E3),
+ * delegation, Dispatcher, proposals, closing the circle (E4).
+ * Not yet (return empty): notifications (E5), activity feed and indicators (E6/E11).
  */
 import {
+  buildRekey,
   decryptTask,
   encryptNewTask,
   encryptTaskNote,
   selfRecipient,
+  wrapForRecipients,
   type DecryptedTask,
   type PublicKeysDto,
   type TaskDto,
@@ -21,8 +23,11 @@ import { apiFetch } from '@/api/authClient';
 import type { ApiClient, TaskView } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import type {
+  AppEvent,
   ChainNode,
   Classification,
+  DispatchCandidate,
+  DispatchProposal,
   FolderTask,
   ParentOption,
   TaskAction,
@@ -36,9 +41,6 @@ import type {
 import { fingerprint, fromBase64 } from '@/crypto/index.ts';
 import { useSession } from '@/store/session';
 
-const DELEGATION_LIMIT = 3;
-const LEVEL: Record<Classification, number> = { nesecret: 0, confidential: 1, secret: 2 };
-const LATER = (stage: string) => new ApiError(`Disponibil din etapa ${stage}.`, 501);
 
 // --- small caches (directory and groups change rarely) ---------------------------------------
 
@@ -113,7 +115,7 @@ async function chainOf(t: TaskDto): Promise<ChainNode[]> {
     nodes.push({
       user: await userById(a.assignee_id),
       delegatedById: a.delegated_by,
-      status: a.status,
+      status: a.status === 'delegated' ? 'accepted' : a.status,
       viaGroupName: a.group_id ? gs.find((g) => g.id === a.group_id)?.name : undefined,
       at: a.created_at,
     });
@@ -135,7 +137,7 @@ async function toSummary(t: TaskDto, plain: DecryptedTask | null): Promise<TaskS
     deadline: t.deadline ?? '',
     title: plain?.plainTitle ?? '🔒 Nu poate fi decriptat pe acest dispozitiv',
     delegationCount: t.delegation_count,
-    delegationLimit: DELEGATION_LIMIT,
+    delegationLimit: t.delegation_limit,
     circleSize: t.key_holders.length,
     keyVersion: t.key_version,
     chain: await chainOf(t),
@@ -155,6 +157,7 @@ function toActions(t: TaskDto): TaskAction[] {
     else if (a === 'in_lucru') out.add(t.status === 'acceptat' ? 'submit' : 'reject');
     else if (a === 'finalizat') out.add('approve');
     else if (a === 'split') out.add('split');
+    else if (a === 'delegate') out.add('delegate');
   }
   return [...out];
 }
@@ -168,8 +171,8 @@ function circleOf(t: TaskDto, chain: ChainNode[]): TaskCircle {
     formerHolders: t.former_holders,
     chain,
     delegationCount: t.delegation_count,
-    delegationLimit: DELEGATION_LIMIT,
-    closed: t.status === 'finalizat',
+    delegationLimit: t.delegation_limit,
+    closed: t.circle_closed,
   };
 }
 
@@ -183,6 +186,114 @@ async function myOpenTasks(): Promise<TaskDto[]> {
   return apiFetch<TaskDto[]>('/tasks?view=all');
 }
 
+// --- E4: delegation, Dispatcher, closing the circle ------------------------------------------
+
+type CandidateDto = {
+  user: { id: string; type: string; name: string; role: string; clearance: string };
+  score: number;
+  skill_match: number;
+  load: number;
+  active_tasks: number;
+  approval_rate: number | null;
+  already_has_key: boolean;
+  circle_delta: 0 | 1;
+  skills: string[];
+  explanation: string;
+};
+type RankingDto = {
+  best: CandidateDto | null;
+  alternatives: CandidateDto[];
+  ineligible: { user: CandidateDto['user']; reason: string }[];
+  weights: { skills: number; load: number; approval: number; has_key: number };
+};
+type ProposalDto = { id: string; task_id: string; status: string; auto: boolean; created_at: string; ranking: RankingDto };
+
+const proposalCache = new Map<string, ProposalDto>();
+const listeners = new Set<(e: AppEvent) => void>();
+let delegatedThisSession = 0;
+
+function toCandidate(c: CandidateDto): DispatchCandidate {
+  return {
+    user: summary(c.user),
+    score: c.score,
+    skillMatch: c.skill_match,
+    load: c.load,
+    activeTasks: c.active_tasks,
+    approvalRate: c.approval_rate ?? 0,
+    alreadyHasKey: c.already_has_key,
+    circleDelta: c.circle_delta,
+    skills: c.skills,
+    explanation: c.explanation,
+  };
+}
+
+async function toProposal(p: ProposalDto, task: TaskDto): Promise<DispatchProposal> {
+  const r = p.ranking;
+  return {
+    id: p.id,
+    task: {
+      id: task.id,
+      title: decrypt(task)?.plainTitle ?? '🔒',
+      priority: task.priority,
+      classification: task.classification,
+      deadline: task.deadline ?? '',
+      delegationCount: task.delegation_count,
+      delegationLimit: task.delegation_limit,
+      category: task.category ?? '—',
+      estimateHours: 0,
+    },
+    best: toCandidate(r.best!),
+    alternatives: r.alternatives.map(toCandidate),
+    ineligible: r.ineligible.map((i) => ({ user: summary(i.user), reason: i.reason })),
+    weights: { skills: r.weights.skills, load: r.weights.load, approval: r.weights.approval, hasKey: r.weights.has_key },
+    status: 'pending',
+  };
+}
+
+/** Delegate: unwrap the task key on this phone and wrap it for the new executor (spec §5). */
+async function delegateTo(task: TaskDto, userId: string, proposalId?: string): Promise<void> {
+  const { identity, userId: me_ } = me();
+  const recipient = await fetchRecipient(userId);
+  await apiFetch(`/tasks/${task.id}/delegate`, {
+    method: 'POST',
+    body: {
+      to_user_id: userId,
+      envelopes: wrapForRecipients(task, identity, me_, [recipient]),
+      ...(proposalId ? { proposal_id: proposalId } : {}),
+    },
+  });
+  delegatedThisSession += 1;
+}
+
+/** Closing the circle right after completion, if this phone is allowed to (creator/leader/delegator). */
+async function closeCircle(task: TaskDto): Promise<boolean> {
+  if (!task.allowed_actions.includes('rekey') || !task.rekey_recipients) return false;
+  const { identity, userId } = me();
+  const keep = await Promise.all(
+    task.rekey_recipients.map((u) => (u === userId ? selfRecipient(identity, userId) : fetchRecipient(u))),
+  );
+  await apiFetch(`/tasks/${task.id}/rekey`, { method: 'POST', body: buildRekey(task, identity, userId, keep) });
+  return true;
+}
+
+function emit(body: string, taskId: string) {
+  const event: AppEvent = {
+    type: 'notification.new',
+    notification: {
+      id: `local-${Date.now()}`,
+      eventId: `local-${Date.now()}`,
+      type: 'task.assigned',
+      taskId,
+      actor: null,
+      body,
+      createdAt: new Date().toISOString(),
+      readAt: null,
+      sealVerified: false,
+    },
+  };
+  listeners.forEach((l) => l(event));
+}
+
 // --- the client ------------------------------------------------------------------------------
 
 export const realClient: ApiClient = {
@@ -191,8 +302,11 @@ export const realClient: ApiClient = {
   },
 
   async getHomeStats() {
-    const folder = await realClient.listFolder();
-    return { inFolder: folder.length, toApprove: 0, delegated: 0 }; // proposals: E4
+    const [folder, proposals] = await Promise.all([
+      realClient.listFolder(),
+      apiFetch<ProposalDto[]>('/dispatch/proposals').catch(() => []),
+    ]);
+    return { inFolder: folder.length, toApprove: proposals.length, delegated: delegatedThisSession };
   },
 
   async listActivity() {
@@ -245,6 +359,10 @@ export const realClient: ApiClient = {
       }
     }
     const handoffNotes: Record<string, string> = {};
+    for (const [assignmentId, note] of Object.entries(plain?.plainHandoffs ?? {})) {
+      const a = t.assignments.find((x) => x.id === assignmentId);
+      if (a) handoffNotes[a.assignee_id] = note;
+    }
     for (const [assignmentId, reason] of Object.entries(plain?.plainRefusals ?? {})) {
       const a = t.assignments.find((x) => x.id === assignmentId);
       if (a) handoffNotes[a.assignee_id] = `Motivul refuzului: ${reason}`;
@@ -295,63 +413,79 @@ export const realClient: ApiClient = {
         await patchStatus(id, { status: 'in_lucru' });
         return { message: 'Respins · taskul s-a întors în lucru' };
       case 'approve': {
-        await patchStatus(id, { status: 'finalizat' });
+        const approved = await patchStatus(id, { status: 'finalizat' });
+        const closed = await closeCircle(approved);
         if (current.parent_id) {
           try {
             const parent = await apiFetch<TaskDto>(`/tasks/${current.parent_id}`);
             if (parent.status === 'finalizat') {
               const title = decrypt(parent)?.plainTitle ?? 'Taskul principal';
-              return { message: 'Aprobat', parentClosed: { id: parent.id, title } };
+              await closeCircle(parent);
+              return { message: 'Aprobat · cercul s-a închis', parentClosed: { id: parent.id, title } };
             }
           } catch {
             // Not in the parent's circle: nothing to announce.
           }
         }
-        return { message: 'Aprobat' };
+        return { message: closed ? 'Aprobat · cercul s-a închis' : 'Aprobat' };
       }
     }
   },
 
-  // --- Dispatcher & proposals: E4 ---
+  // --- Dispatcher & proposals (E4) ---
   async listProposals() {
-    return [];
+    const rows = await apiFetch<ProposalDto[]>('/dispatch/proposals');
+    const out: DispatchProposal[] = [];
+    for (const p of rows) {
+      const task = await apiFetch<TaskDto>(`/tasks/${p.task_id}`);
+      if (p.auto && p.ranking.best) {
+        // Automatic mode: the Dispatcher decided; this phone (which holds the key) carries it out.
+        await delegateTo(task, p.ranking.best.user.id, p.id);
+        emit(`Dispecerul a atribuit taskul lui ${p.ranking.best.user.name.split(' ')[0]}`, task.id);
+        continue;
+      }
+      proposalCache.set(p.id, p);
+      out.push(await toProposal(p, task));
+    }
+    return out;
   },
-  async approveProposal() {
-    throw LATER('E4 (Dispecerul)');
+  async approveProposal(id) {
+    const p = proposalCache.get(id) ?? (await apiFetch<ProposalDto[]>('/dispatch/proposals')).find((x) => x.id === id);
+    if (!p?.ranking.best) throw new ApiError('Propunerea nu mai este valabilă.', 409);
+    const task = await apiFetch<TaskDto>(`/tasks/${p.task_id}`);
+    await delegateTo(task, p.ranking.best.user.id, p.id);
+    proposalCache.delete(id);
   },
-  async rejectProposal() {
-    throw LATER('E4 (Dispecerul)');
+  async rejectProposal(id) {
+    await apiFetch(`/dispatch/proposals/${id}/reject`, { method: 'POST' });
+    proposalCache.delete(id);
   },
-  async sendToDispatcher() {
-    throw LATER('E4 (Dispecerul)');
+  async sendToDispatcher(taskIds) {
+    return apiFetch<{ proposals: number }>('/dispatch/letters', { method: 'POST', body: { task_ids: taskIds } });
   },
-  async delegateFolderTask() {
-    throw LATER('E4 (delegarea)');
+  async delegateFolderTask(taskId, userId) {
+    const task = await apiFetch<TaskDto>(`/tasks/${taskId}`);
+    await delegateTo(task, userId);
   },
 
-  /** Until E4, the Dosar holds the leader's own top-level tasks that are not delegated to anyone. */
+  /** The leader's Dosar: own top-level tasks not delegated yet and not waiting for the Dispatcher. */
   async listFolder() {
-    const { userId } = me();
-    const tasks = await apiFetch<TaskDto[]>('/tasks?view=created');
-    const folder: FolderTask[] = [];
-    for (const t of tasks) {
-      const selfOnly = t.assignments.every((a) => a.assignee_id === userId);
-      if (t.parent_id || t.group_id || !selfOnly || ['finalizat', 'anulat'].includes(t.status)) continue;
+    const tasks = await apiFetch<TaskDto[]>('/tasks?view=folder');
+    return tasks.map((t) => {
       const plain = decrypt(t);
-      folder.push({
+      return {
         id: t.id,
         parentId: null,
         title: plain?.plainTitle ?? '🔒',
         description: plain?.plainDescription ?? '',
-        category: '—',
+        category: t.category ?? '—',
         classification: t.classification,
         priority: t.priority,
         deadline: t.deadline ?? '',
         estimateHours: 0,
-        returned: false,
-      });
-    }
-    return folder;
+        returned: t.returned,
+      } satisfies FolderTask;
+    });
   },
 
   async listParentOptions() {
@@ -376,7 +510,10 @@ export const realClient: ApiClient = {
       priority: input.priority,
       deadline: input.deadline || null,
     });
-    await apiFetch('/tasks', { method: 'POST', body: payload });
+    await apiFetch('/tasks', {
+      method: 'POST',
+      body: { ...payload, category: input.category && input.category !== '—' ? input.category : null },
+    });
     return {
       ...input,
       id: payload.id,
@@ -431,30 +568,17 @@ export const realClient: ApiClient = {
   },
   async markNotificationRead() {},
   async markAllNotificationsRead() {},
-  subscribe() {
-    return () => {};
+  /** Live server events arrive with E5 (WebSocket); until then only local events (auto-assignment). */
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   },
 
-  /** Until the Dispatcher (E4): eligible group members (clearance), alphabetically, without a score. */
-  async suggestAssignees(parentId) {
-    const { userId } = me();
-    const parent = await apiFetch<TaskDto>(`/tasks/${parentId}`);
-    const group = (await groups()).find((g) => g.id === parent.group_id);
-    return (group?.members ?? [])
-      .filter((m) => m.user_id !== userId && m.status === 'active' && LEVEL[m.clearance] >= LEVEL[parent.classification])
-      .sort((a, b) => a.name.localeCompare(b.name, 'ro'))
-      .map((m) => ({
-        user: summary({ ...m, id: m.user_id }),
-        score: 0,
-        skillMatch: 0,
-        load: 0,
-        activeTasks: 0,
-        approvalRate: 0,
-        alreadyHasKey: parent.key_holders.includes(m.user_id),
-        circleDelta: parent.key_holders.includes(m.user_id) ? 0 : 1,
-        skills: [],
-        explanation: `${m.name.split(' ')[0]}: membru al grupului, clearance ${m.clearance}`,
-      }));
+  /** The Dispatcher's ranking for a would-be subtask of `category` (deterministic, best first). */
+  async suggestAssignees(parentId, category) {
+    const q = category && category !== '—' ? `?category=${encodeURIComponent(category)}` : '';
+    const r = await apiFetch<RankingDto>(`/tasks/${parentId}/delegation-candidates${q}`);
+    return [r.best, ...r.alternatives].filter((c): c is CandidateDto => !!c).map(toCandidate);
   },
 
   async splitTask(parentId, items) {
@@ -472,7 +596,10 @@ export const realClient: ApiClient = {
         priority: parent.priority,
         deadline: it.deadline || parent.deadline,
       });
-      await apiFetch(`/tasks/${parentId}/subtasks`, { method: 'POST', body: { ...payload, assignee_id: it.assigneeId } });
+      await apiFetch(`/tasks/${parentId}/subtasks`, {
+        method: 'POST',
+        body: { ...payload, assignee_id: it.assigneeId, category: it.category && it.category !== '—' ? it.category : null },
+      });
       created += 1;
     }
     invalidateCaches();
