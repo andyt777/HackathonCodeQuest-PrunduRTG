@@ -27,6 +27,13 @@ os.environ["DATABASE_URL"] = _with_db(_APP_URL, TEST_DB)
 os.environ["MIGRATION_DATABASE_URL"] = _with_db(_OWNER_URL, TEST_DB)
 os.environ["ENVIRONMENT"] = "test"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
+# Meetings: a throwaway storage key, no live Gemini (tests inject a fake AI client).
+if not os.environ.get("SCRIB_STORAGE_KEY"):
+    import base64 as _b64
+    import secrets as _secrets
+
+    os.environ["SCRIB_STORAGE_KEY"] = _b64.b64encode(_secrets.token_bytes(32)).decode()
+os.environ["GEMINI_API_KEY"] = ""
 OWNER_TEST_URL = os.environ["MIGRATION_DATABASE_URL"]
 
 import asyncpg  # noqa: E402

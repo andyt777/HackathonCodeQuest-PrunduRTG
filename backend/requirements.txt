@@ -6,7 +6,14 @@ alembic==1.20.1
 asyncpg==0.32.0
 pydantic==2.14.4
 pydantic-settings==2.16.4
+# Transitive dependency of FastAPI 0.165 (built-in telemetry). Pinned: 1.46.0 changed
+# get_logger()'s signature and breaks every request with a TypeError.
+opentelemetry-api==1.45.3
 # E1 – authentication
 argon2-cffi==25.1.0
 PyJWT==2.15.1
 slowapi==0.1.10
+# E9 – meetings (Scrib)
+cryptography==51.0.1
+google-genai==3.7.0
+python-multipart==0.0.34

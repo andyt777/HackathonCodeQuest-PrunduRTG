@@ -60,3 +60,18 @@ def test_listing_all_devices_is_manager_only():
     assert authorize(MANAGER, "device.list_all") is Decision.ALLOW
     assert authorize(LEADER, "device.list_all") is Decision.DENY
     assert authorize(MEMBER, "device.list_own") is Decision.ALLOW
+
+
+def test_meeting_rules():
+    meeting = Resource("meeting", uuid.uuid4(), owner_id=LEADER.id, attrs={"participant_ids": {MEMBER.id}})
+    assert authorize(LEADER, "meeting.create") is Decision.ALLOW
+    assert authorize(MANAGER, "meeting.create") is Decision.ALLOW
+    assert authorize(MEMBER, "meeting.create") is Decision.DENY
+    assert authorize(AGENT, "meeting.create") is Decision.DENY
+    assert authorize(MEMBER, "meeting.read", meeting) is Decision.ALLOW
+    assert authorize(MANAGER, "meeting.read", meeting) is Decision.ALLOW
+    assert authorize(FakeUser(), "meeting.read", meeting) is Decision.DENY
+    for action in ("meeting.record", "meeting.decide"):
+        assert authorize(LEADER, action, meeting) is Decision.ALLOW
+        assert authorize(MEMBER, action, meeting) is Decision.DENY
+        assert authorize(MANAGER, action, meeting) is Decision.DENY
