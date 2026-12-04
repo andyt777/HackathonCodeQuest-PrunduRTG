@@ -2,6 +2,7 @@
 
 from app.audit.models import AuditEvent
 from app.auth.models import Device, RefreshToken
+from app.tasks.models import Task, TaskKeyEnvelope
 from app.users.models import User
 
-__all__ = ["AuditEvent", "Device", "RefreshToken", "User"]
+__all__ = ["AuditEvent", "Device", "RefreshToken", "Task", "TaskKeyEnvelope", "User"]

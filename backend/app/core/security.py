@@ -1,4 +1,4 @@
-"""Password hashing (argon2id), access tokens (JWT HS256) and opaque refresh tokens."""
+"""Credential hashing (argon2id over the client-derived auth key), access tokens (JWT HS256) and opaque refresh tokens."""
 
 import hashlib
 import secrets
@@ -24,11 +24,11 @@ JWT_ALGORITHM = "HS256"
 ACCESS_TOKEN_TYPE = "access"
 
 
-def hash_password(password: str) -> str:
+def hash_password(password: str | bytes) -> str:
     return _hasher.hash(password)
 
 
-def verify_password(password_hash: str | None, password: str) -> bool:
+def verify_password(password_hash: str | None, password: str | bytes) -> bool:
     try:
         return _hasher.verify(password_hash or _DUMMY_HASH, password) and password_hash is not None
     except (VerificationError, InvalidHashError):

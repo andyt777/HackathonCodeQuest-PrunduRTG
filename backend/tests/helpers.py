@@ -10,7 +10,10 @@ from sqlalchemy import update
 from app.core.db import SessionLocal
 from app.users.models import User
 
-PASSWORD = "parola-demo-sigura-123"
+# Stand-in for the key the phone derives from the password (PBKDF2 -> HKDF). Tests don't need
+# the real derivation: the server only ever sees this 32-byte value.
+AUTH_KEY = base64.b64encode(b"k" * 32).decode()
+PASSWORD = AUTH_KEY  # backwards-compatible name used by older tests
 
 
 def b64(n: int, prefix: bytes = b"") -> str:
@@ -21,7 +24,7 @@ def register_payload(email: str | None = None, **overrides) -> dict:
     payload = {
         "name": "Utilizator Test",
         "email": email or f"user-{uuid.uuid4().hex[:10]}@test.ro",
-        "password": PASSWORD,
+        "auth_key": AUTH_KEY,
         "device": {"name": "Telefon test", "model": "Pixel 8"},
         "public_keys": {"ecdh": b64(65, b"\x04"), "mlkem": b64(1184), "sign": b64(32)},
         "key_backup": {"ciphertext": b64(256), "salt": b64(16)},
@@ -44,4 +47,4 @@ async def make_user(client: AsyncClient, role: str = "member") -> dict:
         async with SessionLocal() as s:
             await s.execute(update(User).where(User.id == uuid.UUID(data["user_id"])).values(role=role))
             await s.commit()
-    return {**data, "email": payload["email"], "password": PASSWORD, "headers": auth(data["access_token"])}
+    return {**data, "email": payload["email"], "auth_key": AUTH_KEY, "headers": auth(data["access_token"])}

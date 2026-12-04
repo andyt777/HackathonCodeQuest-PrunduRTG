@@ -3,11 +3,12 @@ import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/Button';
+import { ErrorBanner } from '@/components/ui';
 import { useSession } from '@/store/session';
 import { colors, spacing, typography } from '@/theme';
 
 export default function WelcomeScreen() {
-  const signInDemo = useSession((s) => s.signInDemo);
+  const notice = useSession((s) => s.notice);
 
   return (
     <SafeAreaView style={styles.root}>
@@ -19,12 +20,9 @@ export default function WelcomeScreen() {
         </Text>
       </View>
       <View style={styles.actions}>
+        <ErrorBanner message={notice} />
         <Button label="Creează cont" onPress={() => router.push('/register')} />
         <Button label="Am deja cont" variant="secondary" onPress={() => router.push('/login')} />
-        {/* E0 only: enter the app without a backend to check navigation. Removed in E1. */}
-        <Text style={styles.devLink} onPress={signInDemo}>
-          Intră fără cont (doar pentru dezvoltare)
-        </Text>
       </View>
     </SafeAreaView>
   );
@@ -37,5 +35,4 @@ const styles = StyleSheet.create({
   tagline: { color: colors.gold, fontSize: typography.subtitle, fontWeight: '600' },
   subtitle: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
   actions: { gap: spacing.md, marginBottom: spacing.lg },
-  devLink: { color: colors.textMuted, fontSize: typography.label, textAlign: 'center', marginTop: spacing.sm },
 });

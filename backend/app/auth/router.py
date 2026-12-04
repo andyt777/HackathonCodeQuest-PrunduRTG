@@ -2,7 +2,14 @@ from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import service
-from app.auth.schemas import LoginRequest, RefreshRequest, RegisterRequest, TokenPair
+from app.auth.schemas import (
+    LoginRequest,
+    PreloginRequest,
+    PreloginResponse,
+    RefreshRequest,
+    RegisterRequest,
+    TokenPair,
+)
 from app.core.db import get_session
 from app.core.deps import Principal, get_principal
 from app.core.rate_limit import AUTH_LIMIT, limiter
@@ -17,6 +24,15 @@ async def register(
 ) -> TokenPair:
     """Create an account. Public keys and the encrypted key backup are generated on the phone."""
     return await service.register(session, body)
+
+
+@router.post("/prelogin", response_model=PreloginResponse)
+@limiter.limit(AUTH_LIMIT)
+async def prelogin(
+    request: Request, body: PreloginRequest, session: AsyncSession = Depends(get_session)
+) -> PreloginResponse:
+    """Step 1 of login on a phone: get the salt to derive auth_key/backup_key from the password."""
+    return await service.prelogin(session, body.email)
 
 
 @router.post("/login", response_model=TokenPair)

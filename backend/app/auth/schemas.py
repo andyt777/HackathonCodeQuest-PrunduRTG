@@ -32,6 +32,12 @@ MlKem768PublicKey = Annotated[bytes, _b64(1184, 1184)]  # FIPS 203, ML-KEM-768 e
 Ed25519PublicKey = Annotated[bytes, _b64(32, 32)]
 KdfSalt = Annotated[bytes, _b64(16, 16)]
 EncryptedBackup = Annotated[bytes, _b64(28, 16384)]  # nonce(12) + tag(16) at minimum
+# 32-byte key derived ON THE PHONE from the password (PBKDF2 -> HKDF "RETEAUA-auth-v1").
+# The server never receives the password itself, so it cannot derive the key-backup key.
+AuthKey = Annotated[bytes, _b64(32, 32)]
+
+KDF_NAME = "PBKDF2-HMAC-SHA256"
+KDF_ITERATIONS = 600_000
 
 
 def normalize_email(value: str) -> str:
@@ -61,7 +67,7 @@ class KeyBackup(BaseModel):
 class RegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=100)
     email: str
-    password: str = Field(min_length=12, max_length=128)
+    auth_key: AuthKey
     device: DeviceInfo
     public_keys: PublicKeys
     key_backup: KeyBackup
@@ -74,13 +80,30 @@ class RegisterRequest(BaseModel):
 
 class LoginRequest(BaseModel):
     email: str
-    password: str = Field(min_length=1, max_length=128)
+    auth_key: AuthKey
     device: DeviceInfo
 
     @field_validator("email")
     @classmethod
     def check_email(cls, v: str) -> str:
         return normalize_email(v)
+
+
+class PreloginRequest(BaseModel):
+    email: str
+
+    @field_validator("email")
+    @classmethod
+    def check_email(cls, v: str) -> str:
+        return normalize_email(v)
+
+
+class PreloginResponse(BaseModel):
+    """Parameters the phone needs to derive auth_key/backup_key from the password."""
+
+    kdf: str = KDF_NAME
+    iterations: int = KDF_ITERATIONS
+    salt: str  # base64, 16 bytes
 
 
 class RefreshRequest(BaseModel):

@@ -49,7 +49,24 @@ cd mobile
 npm install
 npx expo start            # scanează codul QR cu Expo Go sau apasă „a” pentru emulator Android
 ```
-Verificări: `npm run typecheck` · `npx expo lint`
+Verificări: `npm run typecheck` · `npx expo lint` · `npm run test:crypto` (nucleul criptografic, verificat și față de WebCrypto)
+
+Test end-to-end contra API-ului pornit (telefonul B recuperează cheile și decriptează taskul creat pe telefonul A):
+```bash
+cd mobile
+E2E_API_URL=http://localhost:8000 E2E_PROMOTE='bash ../scripts/promote.sh {email} leader secret' npm run test:crypto
+```
+
+### Criptarea end-to-end, pe scurt
+| Ce | Cum |
+|---|---|
+| Conținutul taskurilor | AES-256-GCM pe telefon, nonce aleator de 12 octeți, date asociate = task + câmp + versiunea cheii |
+| Cheia fiecărui task | împachetată pentru fiecare participant: ECDH P-256 + ML-KEM-768 (post-cuantic) → HKDF-SHA256 → AES-256-GCM |
+| Parola | nu ajunge niciodată la server: PBKDF2-HMAC-SHA256 (600.000 iterații) → HKDF → cheie de autentificare + cheie de backup separate |
+| Cheile private | doar pe telefon (Keychain / Keystore); pe server doar o copie criptată cu cheia de backup |
+| Semnături | Ed25519 (folosite din E7) |
+
+Ce stochează serverul, de verificat oricând: `./scripts/show_db.sh`
 
 ### Backup și restaurare
 Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `./backups` și păstrează ultimele `BACKUP_KEEP` fișiere.
@@ -72,7 +89,7 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 | 8 | Lanțul de delegare vizual | 10 | – | E6 |
 | 9 | Notificări la finalizare | 10 | – | E5 |
 | 10 | Audit local și pe server | 5 | `backend/app/audit/service.py` (hash-chain), `alembic/versions/0002_auth_audit.py` (append-only) | E1 ✔ server, E7 local |
-| 11 | Criptare end-to-end ≥ 128 biți | 20 | – | E2, E4 |
+| 11 | Criptare end-to-end ≥ 128 biți | 20 | `mobile/src/crypto/` (AES-256-GCM, P-256 + ML-KEM-768, PBKDF2, Ed25519), `mobile/src/account/flows.ts`, `backend/app/tasks/`, `scripts/show_db.sh` | E2 ✔, E4 (delegare, rekey) |
 | 12 | Prezentare + versionare | 20 | istoric git, `docs/` | continuu |
 
 ## Structura repository
@@ -80,7 +97,7 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 ```
 backend/    API FastAPI (app/<modul>), migrări Alembic, teste
 mobile/     aplicația Expo (src/app = ecrane, src/components, src/store …)
-scripts/    backup.sh, restore.sh (+ tunnel, demo-reset, seed-keys în etapele următoare)
+scripts/    backup.sh, restore.sh, show_db.sh, promote.sh (+ tunnel, demo-reset, seed-keys în etapele următoare)
 docs/       documentație (ARHITECTURA, SECURITATE, DEMO în etapele următoare)
 backups/    dump-uri PostgreSQL (ignorate de git)
 demo-data/  documente și înregistrări sintetice (etapele E8–E12)

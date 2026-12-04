@@ -60,6 +60,10 @@ POLICIES: dict[str, Rule] = {
     "device.revoke": lambda u, r: _is_manager(u) or (_is_human(u) and _owns(u, r)),
     # Verifying the audit chain exposes metadata of all users: managers only.
     "audit.verify": lambda u, r: _is_manager(u),
+    # Tasks: managers and leaders create (spec §6). Reading requires holding the task key:
+    # being in the circle is the access rule, enforced here AND cryptographically.
+    "task.create": lambda u, r: _is_human(u) and u.role in ("manager", "leader"),
+    "task.read": lambda u, r: r is not None and r.attrs.get("has_key") is True,
 }
 
 

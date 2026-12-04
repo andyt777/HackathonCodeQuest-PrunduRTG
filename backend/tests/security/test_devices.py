@@ -29,7 +29,7 @@ async def test_relogin_after_revocation_creates_new_device(client: AsyncClient):
     await client.post(f"/devices/{mihai['device_id']}/revoke", headers=manager["headers"])
     resp = await client.post(
         "/auth/login",
-        json={"email": mihai["email"], "password": PASSWORD,
+        json={"email": mihai["email"], "auth_key": PASSWORD,
               "device": {"id": mihai["device_id"], "name": "Telefon", "model": "Pixel"}},
     )
     assert resp.status_code == 200
