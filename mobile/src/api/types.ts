@@ -182,3 +182,6 @@ export type TaskCircle = {
   delegationLimit: number;
   closed: boolean;
 };
+
+/** One line of "Activitate recentă" (from the audit trail; texts never contain encrypted content in clear). */
+export type ActivityItem = { id: string; actor: UserSummary; text: string; at: string };

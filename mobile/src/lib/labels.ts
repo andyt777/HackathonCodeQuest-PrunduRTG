@@ -48,3 +48,13 @@ export function formatDeadline(isoDate: string, now = Date.now()) {
       : `${Math.max(1, Math.round(abs / HOUR))} h`;
   return diff >= 0 ? { text: `în ${amount}`, overdue: false } : { text: `întârziat ${amount}`, overdue: true };
 }
+
+/** "acum", "acum 5 min", "acum 3 h", "acum 2 zile". */
+export function formatAgo(isoDate: string, now = Date.now()) {
+  const diff = Math.max(0, now - new Date(isoDate).getTime());
+  if (diff < 60_000) return 'acum';
+  if (diff < HOUR) return `acum ${Math.round(diff / 60_000)} min`;
+  if (diff < DAY) return `acum ${Math.round(diff / HOUR)} h`;
+  const d = Math.round(diff / DAY);
+  return `acum ${d} ${d === 1 ? 'zi' : 'zile'}`;
+}

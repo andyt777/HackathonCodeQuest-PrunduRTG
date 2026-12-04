@@ -1,6 +1,6 @@
 import type { ApiClient } from '../client';
 import { ApiError } from '../errors';
-import type { DispatchProposal, FolderTask, TaskCircle, WebEdge, WebNode } from '../types';
+import type { ActivityItem, DispatchProposal, FolderTask, TaskCircle, UserSummary, WebEdge, WebNode } from '../types';
 import { folderSeed, proposalInputs, tasks, users } from './data';
 import { profileOf, propose, teamMembers } from './dispatcher';
 
@@ -8,8 +8,15 @@ import { profileOf, propose, teamMembers } from './dispatcher';
 const LATENCY_MS = 400;
 const delay = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), LATENCY_MS));
 
-/** The mock "signed-in" user. Ana (leader) is the main demo persona. */
-export const MOCK_ME = users.ana;
+/** Demo personas: who the mock "signed-in" user is. Ana (leader) is the main one. */
+export const DEMO_PERSONAS = [users.ana, users.mihai, users.maria] as const;
+let current: UserSummary = users.ana;
+const currentUser = () => current;
+
+/** Switch the demo persona (welcome screen / settings). The caller clears the query cache. */
+export function setMockPersona(userId: string) {
+  current = DEMO_PERSONAS.find((u) => u.id === userId) ?? users.ana;
+}
 
 /** In-memory state, so decisions survive refetches during a demo session. */
 let proposals: DispatchProposal[] = proposalInputs.map((p) => propose(p.id, p.task));
@@ -50,11 +57,42 @@ function setStatus(id: string, status: DispatchProposal['status']) {
 
 export const mockClient: ApiClient = {
   async getMe() {
-    return delay(MOCK_ME);
+    return delay(currentUser());
   },
 
   async listTeam() {
     return delay(teamMembers());
+  },
+
+  async listActivity(limit = 3) {
+    const items: ActivityItem[] = [];
+    const first = (name: string) => name.split(' ')[0];
+    for (const t of tasks) {
+      for (const n of t.chain) {
+        if (!n.delegatedById) continue;
+        const by = t.chain.find((x) => x.user.id === n.delegatedById)?.user;
+        if (!by) continue;
+        items.push({
+          id: `${t.id}-${n.user.id}`,
+          actor: n.status === 'accepted' ? n.user : by,
+          text:
+            n.status === 'accepted'
+              ? `a acceptat „${t.title}”`
+              : `a delegat „${t.title}” lui ${first(n.user.name)}`,
+          at: n.at,
+        });
+      }
+    }
+    for (const p of proposals.filter((x) => x.status === 'approved')) {
+      items.push({
+        id: `ap-${p.id}`,
+        actor: p.best.user,
+        text: `a primit „${p.task.title}”`,
+        at: new Date().toISOString(),
+      });
+    }
+    items.sort((a, b) => b.at.localeCompare(a.at));
+    return delay(items.slice(0, limit));
   },
 
   async getHomeStats() {
@@ -134,7 +172,7 @@ export const mockClient: ApiClient = {
       throw new ApiError(`${user.name.split(' ')[0]} nu are clearance pentru un task ${task.classification === 'secret' ? 'secret' : 'confidențial'}.`, 403);
     }
     folder = folder.filter((t) => t.id !== taskId);
-    sessionEdges = [...sessionEdges, { from: MOCK_ME.id, to: userId, count: 1 }];
+    sessionEdges = [...sessionEdges, { from: currentUser().id, to: userId, count: 1 }];
     return delay(undefined);
   },
 
@@ -178,8 +216,8 @@ export const mockClient: ApiClient = {
         deadline: t.deadline,
         delegationCount: 0,
         delegationLimit: 3,
-        keyHolders: [MOCK_ME.id],
-        alreadyAssigned: [MOCK_ME.id],
+        keyHolders: [currentUser().id],
+        alreadyAssigned: [currentUser().id],
       }),
     );
     // Fresh proposals go on top of the deck: the leader sees what they just sent.
@@ -192,9 +230,9 @@ export const mockClient: ApiClient = {
     const filtered = tasks.filter((t) => {
       switch (view) {
         case 'mine':
-          return t.chain.some((n) => n.user.id === MOCK_ME.id);
+          return t.chain.some((n) => n.user.id === currentUser().id);
         case 'delegated':
-          return t.chain.some((n) => n.delegatedById === MOCK_ME.id);
+          return t.chain.some((n) => n.delegatedById === currentUser().id);
         case 'group':
           return true;
         case 'overdue':

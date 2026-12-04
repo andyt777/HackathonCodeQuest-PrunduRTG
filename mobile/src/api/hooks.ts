@@ -14,6 +14,7 @@ export const queryKeys = {
   teamWeb: ['teamWeb'] as const,
   circle: (id: string) => ['circle', id] as const,
   homeStats: ['homeStats'] as const,
+  activity: ['activity'] as const,
 };
 
 export function useTasks(view: TaskView = 'mine') {
@@ -40,7 +41,7 @@ export function useDecideProposal() {
 
 /** Everything the Dosar/Aprobări flow touches. */
 function invalidateDosar(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb]) {
+  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb, queryKeys.activity]) {
     qc.invalidateQueries({ queryKey: key });
   }
 }
@@ -51,6 +52,10 @@ export function useMe() {
 
 export function useTeam() {
   return useQuery({ queryKey: queryKeys.team, queryFn: () => api.listTeam() });
+}
+
+export function useActivity() {
+  return useQuery({ queryKey: queryKeys.activity, queryFn: () => api.listActivity(3) });
 }
 
 export function useHomeStats() {

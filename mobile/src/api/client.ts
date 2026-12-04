@@ -4,6 +4,7 @@
  */
 import { mockClient } from './mock/client';
 import type {
+  ActivityItem,
   DispatchProposal,
   FolderTask,
   HomeStats,
@@ -20,6 +21,8 @@ export type TaskView = 'mine' | 'delegated' | 'group' | 'overdue';
 export interface ApiClient {
   getMe(): Promise<UserSummary>;
   getHomeStats(): Promise<HomeStats>;
+  /** Latest events in the viewer's group (Acasă). */
+  listActivity(limit?: number): Promise<ActivityItem[]>;
   /** People and agents of the leader's group (for eligibility hints). */
   listTeam(): Promise<UserSummary[]>;
   listTasks(view?: TaskView): Promise<TaskSummary[]>;
