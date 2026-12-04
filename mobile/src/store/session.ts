@@ -4,6 +4,7 @@ import type { Tokens } from '@/account/flows.ts';
 import { setMockPersona } from '@/api/mock/client';
 import { fingerprint, wipeIdentity, type Identity } from '@/crypto/index.ts';
 import * as secure from '@/store/secure';
+import { wipeLocalLog } from '@/log/localLog';
 
 export type Profile = {
   id: string;
@@ -104,6 +105,8 @@ export const useSession = create<SessionState>((set, get) => ({
     const id = get().identity;
     if (id) wipeIdentity(id);
     await secure.wipeLocalSecrets();
+    // §9.1: on logout / revocation the encrypted local log and its key go too.
+    await wipeLocalLog();
     set({ ...signedOut, notice });
   },
 

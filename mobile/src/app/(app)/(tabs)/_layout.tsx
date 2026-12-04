@@ -22,8 +22,6 @@ export default function TabsLayout() {
       {items.map((t) => (
         <Tabs.Screen key={t.name} name={t.name} options={{ title: t.title }} />
       ))}
-      {/* Ședința moves to a button on Acasă (leader); the route stays reachable. */}
-      <Tabs.Screen name="meet" options={{ href: null, title: 'Ședință' }} />
     </Tabs>
   );
 }
