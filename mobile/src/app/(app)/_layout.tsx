@@ -1,11 +1,17 @@
 import { Stack } from 'expo-router';
+import { useEffect } from 'react';
 
 import { LiveNotifications } from '@/components/notifications/LiveNotifications';
+import { record } from '@/log/localLog';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { colors, fonts } from '@/theme';
 
 /** Signed-in area: tabs + every detail screen from §14.2, sharing one header, plus live notifications. */
 export default function AppLayout() {
+  useEffect(() => {
+    record('Sesiune deschisă pe acest dispozitiv');
+  }, []);
+
   return (
     <>
     <Stack
@@ -26,10 +32,12 @@ export default function AppLayout() {
       <Stack.Screen name="doc/[id]" options={{ title: 'Spider · document' }} />
       <Stack.Screen name="agent/[id]" options={{ title: 'Legitimație agent' }} />
       <Stack.Screen name="user/[id]" options={{ title: 'Profil coleg' }} />
+      <Stack.Screen name="meet" options={{ headerShown: false, title: 'Ședință' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notificări', headerRight: () => null }} />
       <Stack.Screen name="devices" options={{ title: 'Dispozitive' }} />
       <Stack.Screen name="alerts/[id]" options={{ title: 'Alertă Santinela' }} />
       <Stack.Screen name="settings" options={{ title: 'Setări' }} />
+      <Stack.Screen name="journal" options={{ title: 'Jurnal local' }} />
       <Stack.Screen
         name="revoked"
         options={{ headerShown: false, gestureEnabled: false }}

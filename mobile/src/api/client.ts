@@ -8,8 +8,14 @@ import { mockClient } from './mock/client';
 import { realClient } from './real/client';
 import type {
   ActivityItem,
+  ChunkResult,
+  MeetingDetail,
+  MeetingSuggestion,
+  MeetingSummary,
+  SuggestionApproval,
   AppEvent,
   AppNotification,
+  DelegationOptions,
   DispatchCandidate,
   DispatchProposal,
   FolderTask,
@@ -68,6 +74,21 @@ export interface ApiClient {
   suggestAssignees(parentId: string, category: string): Promise<DispatchCandidate[]>;
   /** Create the subtasks and delegate each to its assignee (signed + biometric in E7). */
   splitTask(parentId: string, items: SplitItem[]): Promise<{ created: number }>;
+  // Ședințe (Scrib): record in ~30 s chunks, transcribed as they arrive; suggestions at the end.
+  listMeetings(): Promise<MeetingSummary[]>;
+  getMeeting(id: string): Promise<MeetingDetail>;
+  createMeeting(input: { title: string; participantIds: string[] }): Promise<MeetingSummary>;
+  /** `uri` = the recorded file (native) or a blob URL (web). */
+  uploadMeetingChunk(id: string, chunk: { seq: number; durationMs: number; uri: string; mime: string }): Promise<ChunkResult>;
+  endMeeting(id: string): Promise<MeetingDetail>;
+  listMeetingSuggestions(id: string): Promise<MeetingSuggestion[]>;
+  /** Creates the encrypted task on the phone (subtask delegated now, or into the Dosar), then approves. */
+  approveMeetingSuggestion(meetingId: string, suggestionId: string, approval: SuggestionApproval): Promise<MeetingSuggestion>;
+  rejectMeetingSuggestion(meetingId: string, suggestionId: string): Promise<MeetingSuggestion>;
+  /** Who the task can go to (rules applied by the server), best first. */
+  getDelegationCandidates(taskId: string): Promise<DelegationOptions>;
+  /** Delegate: max 3 per task, never to someone who already received it, clearance checked (§7). */
+  delegateTask(taskId: string, userId: string, note: string): Promise<{ message: string }>;
   /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
   sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }

@@ -80,6 +80,7 @@ export default function SettingsScreen() {
         </View>
       </Surface>
       )}
+      <Button label="Jurnal local (criptat)" variant="secondary" onPress={() => router.push('/journal')} />
       <Button label="Deconectare" variant="secondary" onPress={() => void logout()} />
     </PlaceholderScreen>
   );

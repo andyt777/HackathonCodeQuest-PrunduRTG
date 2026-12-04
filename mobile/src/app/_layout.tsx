@@ -9,7 +9,7 @@ import {
   Manrope_800ExtraBold,
   useFonts,
 } from '@expo-google-fonts/manrope';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DarkTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
@@ -17,13 +17,23 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { bootstrapSession } from '@/account/bootstrap';
 import { API_MODE } from '@/config';
+import { record } from '@/log/localLog';
 import { useSession } from '@/store/session';
 import { colors } from '@/theme';
 
 // Keep the splash up until Manrope is loaded, so text never flashes in the system font.
 SplashScreen.preventAutoHideAsync();
 
+// Every successful action tagged with `meta.log` lands in the encrypted local log (§9, criterion 10).
+const mutationCache = new MutationCache({
+  onSuccess: (_data, variables, _ctx, mutation) => {
+    const log = mutation.options.meta?.log;
+    if (typeof log === 'function') record(String((log as (v: unknown) => unknown)(variables)));
+  },
+});
+
 const queryClient = new QueryClient({
+  mutationCache,
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
 });
 
