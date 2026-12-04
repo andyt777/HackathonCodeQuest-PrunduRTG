@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,12 +22,33 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:8081"
 
     # --- Auth -------------------------------------------------------------
-    jwt_secret: SecretStr = Field(min_length=32)
+    # Optional at the settings level so the migration container does not need it;
+    # the API refuses to start without it (see require_jwt_secret / app.main).
+    jwt_secret: SecretStr | None = Field(default=None, min_length=32)
     jwt_issuer: str = "reteaua"
     access_token_minutes: int = Field(default=15, ge=1, le=60)
     refresh_token_days: int = Field(default=7, ge=1, le=30)
     rate_limit_auth: str = "5/minute"
     rate_limit_enabled: bool = True
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def reject_placeholder_secret(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return value
+        raw = value.get_secret_value()
+        if "change_me" in raw.lower() or len(set(raw)) < 10:
+            raise ValueError("JWT_SECRET is a placeholder or has too little entropy; generate a random one")
+        return value
+
+    def require_jwt_secret(self) -> str:
+        if self.jwt_secret is None:
+            raise RuntimeError("JWT_SECRET is not set")
+        return self.jwt_secret.get_secret_value()
+
+    @property
+    def docs_enabled(self) -> bool:
+        return self.environment != "production"
 
     @property
     def cors_origin_list(self) -> list[str]:

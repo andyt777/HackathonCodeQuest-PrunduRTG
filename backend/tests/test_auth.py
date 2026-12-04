@@ -109,6 +109,20 @@ async def test_refresh_token_reuse_kills_device_session(client: AsyncClient):
     # The legitimate new refresh token is revoked too: the whole device session is closed.
     after = await client.post("/auth/refresh", json={"refresh_token": rotated["refresh_token"]})
     assert after.status_code == 401
+    # ...and so is the access token issued at rotation (it may be in the attacker's hands).
+    me = await client.get("/users/me", headers=auth(rotated["access_token"]))
+    assert me.status_code == 401
+
+
+async def test_relogin_on_same_device_invalidates_old_refresh_token(client: AsyncClient):
+    user = await make_user(client)
+    await client.post(
+        "/auth/login",
+        json={"email": user["email"], "password": PASSWORD,
+              "device": {"id": user["device_id"], "name": "Telefon test", "model": "Pixel 8"}},
+    )
+    old = await client.post("/auth/refresh", json={"refresh_token": user["refresh_token"]})
+    assert old.status_code == 401
 
 
 async def test_logout_invalidates_access_and_refresh(client: AsyncClient):

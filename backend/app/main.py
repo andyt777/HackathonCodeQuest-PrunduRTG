@@ -18,11 +18,16 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.users.router import router as users_router
 
 settings = get_settings()
+settings.require_jwt_secret()  # fail fast: the API must never start without a signing key
 
 app = FastAPI(
     title=settings.app_name,
     description="API pentru managementul forței de muncă hibride (oameni + agenți AI), cu criptare end-to-end.",
     version="0.2.0",
+    # Interactive docs are useful for the demo/jury but not exposed in production.
+    docs_url="/docs" if settings.docs_enabled else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.docs_enabled else None,
 )
 
 app.state.limiter = limiter

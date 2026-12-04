@@ -57,7 +57,7 @@ def create_access_token(user_id: uuid.UUID, device_id: uuid.UUID, now: datetime 
         "iat": issued,
         "exp": issued + timedelta(minutes=settings.access_token_minutes),
     }
-    return jwt.encode(payload, settings.jwt_secret.get_secret_value(), algorithm=JWT_ALGORITHM)
+    return jwt.encode(payload, settings.require_jwt_secret(), algorithm=JWT_ALGORITHM)
 
 
 def decode_access_token(token: str) -> AccessClaims:
@@ -65,7 +65,7 @@ def decode_access_token(token: str) -> AccessClaims:
     settings = get_settings()
     payload = jwt.decode(
         token,
-        settings.jwt_secret.get_secret_value(),
+        settings.require_jwt_secret(),
         algorithms=[JWT_ALGORITHM],  # fixed list: rejects "none" and algorithm confusion
         issuer=settings.jwt_issuer,
         options={"require": ["exp", "iat", "sub", "iss"]},

@@ -4,9 +4,11 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
+import pytest
 from httpx import AsyncClient
+from pydantic import ValidationError
 
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.security import create_access_token
 from tests.helpers import auth, make_user
 
@@ -55,4 +57,10 @@ async def test_token_for_someone_elses_device_is_401(client: AsyncClient):
 
 
 async def test_jwt_secret_is_long():
-    assert len(get_settings().jwt_secret.get_secret_value()) >= 32
+    assert len(get_settings().require_jwt_secret()) >= 32
+
+
+@pytest.mark.parametrize("secret", ["CHANGE_ME_TO_A_LONG_RANDOM_VALUE_OF_64_CHARS", "a" * 64, "short"])
+def test_placeholder_or_weak_jwt_secret_is_rejected(secret: str):
+    with pytest.raises(ValidationError):
+        Settings(jwt_secret=secret)

@@ -58,6 +58,8 @@ async def _device_for_login(session: AsyncSession, user: User, info: DeviceInfo)
     if info.id is not None:
         device = await session.get(Device, info.id)
         if device is not None and device.user_id == user.id and device.status != "revoked":
+            # A fresh login on this device invalidates any refresh token issued before it.
+            await _revoke_device_tokens(session, device.id)
             device.status = "active"
             device.name, device.model = info.name, info.model
             device.last_seen = datetime.now(UTC)
@@ -137,8 +139,12 @@ async def refresh(session: AsyncSession, raw_token: str) -> TokenPair:
         raise Unauthorized()
 
     if token.revoked:
-        # A rotated token was presented again: it was copied/stolen. Kill the whole device session.
+        # A rotated token was presented again: it was copied/stolen. Kill the whole device session,
+        # including access tokens already issued to whoever rotated it first.
         await _revoke_device_tokens(session, token.device_id)
+        device = await session.get(Device, token.device_id)
+        if device is not None and device.status == "active":
+            device.status = "signed_out"
         await audit.record(
             session, action="auth.refresh", decision="deny", actor_id=token.user_id,
             device_id=token.device_id, reason="refresh_token_reuse",
