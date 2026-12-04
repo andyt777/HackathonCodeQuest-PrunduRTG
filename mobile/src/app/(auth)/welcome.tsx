@@ -13,6 +13,7 @@ import { Surface } from '@/components/ui/Surface';
 import { Text } from '@/components/ui/Text';
 import { ErrorBanner } from '@/components/forms';
 import { API_MODE } from '@/config';
+import { RevokedNotice } from '@/components/RevokedNotice';
 import { useSession } from '@/store/session';
 import { colors, spacing } from '@/theme';
 
@@ -22,6 +23,11 @@ export default function WelcomeScreen() {
   const signInDemo = useSession((s) => s.signInDemo);
   const notice = useSession((s) => s.notice);
   const qc = useQueryClient();
+
+  // Ended by a device revocation: the blocking screen from §10 until the user moves on.
+  if (notice && /revocat/i.test(notice)) {
+    return <RevokedNotice message={notice} onContinue={() => useSession.setState({ notice: null })} />;
+  }
 
   return (
     <Screen style={styles.root}>
