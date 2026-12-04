@@ -58,6 +58,12 @@ E2E_API_URL=http://localhost:8000 E2E_PROMOTE='bash ../scripts/promote.sh {email
 ```
 (pornește API-ul cu `RATE_LIMIT_AUTH=100/minute` pentru acest test: face ~8 înregistrări/autentificări)
 
+### Delegarea și Dispecerul
+- Un task se poate delega de **maximum 3 ori**, **niciodată cuiva care l-a primit deja**, către o persoană sau un grup (toți membrii primesc cheia), doar celor cu clearance suficient.
+- Cheia taskului se împachetează **pe telefonul celui care deleagă** pentru noul executant; serverul nu o vede.
+- **Dispecerul** (determinist, fără AI) recomandă executantul: `0.35·competențe + 0.25·(1−încărcare) + 0.20·aprobare din prima + 0.20·are deja cheia`, cu explicație în română.
+- **Închiderea cercului:** la finalizare, cheia se înlocuiește (versiunea +1) și se dă doar creatorului, liderului și executantului final – intermediarii și agenții pierd accesul.
+
 ### Ciclul de viață al unui task
 ```
 nou ──accept──► acceptat ──start──► in_lucru ──trimite──► in_revizuire ──aprobă──► finalizat
@@ -95,11 +101,11 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 | 5 | Confidențialitate, integritate, autenticitate, disponibilitate | 6 | `docker-compose.yml` (backup), `scripts/backup.sh`, `scripts/restore.sh` | E0 parțial, E7 |
 | 6 | Grupuri + creare task (titlu, descriere, termen) | 5 | `backend/app/groups/`, `backend/app/tasks/service.py`, `mobile/src/app/(app)/(tabs)/team.tsx`, `mobile/src/app/(app)/task/new.tsx` | E3 ✔ |
 | bonus | Ierarhie lider/membri, subtaskuri, închiderea automată a părintelui | – | `backend/app/tasks/service.py` (`create_subtask`, `_maybe_close_parent`), `mobile/src/app/(app)/task/[id]/split.tsx` | E3 ✔ |
-| 7 | Delegare: max 3, nu către cine l-a primit deja | 5 | – | E4 |
+| 7 | Delegare: max 3, nu către cine l-a primit deja | 5 | `backend/app/tasks/delegation.py`, `backend/app/dispatch/` (Dispecerul), `backend/tests/test_delegation.py` | E4 ✔ |
 | 8 | Lanțul de delegare vizual | 10 | – | E6 |
 | 9 | Notificări la finalizare | 10 | – | E5 |
 | 10 | Audit local și pe server | 5 | `backend/app/audit/service.py` (hash-chain), `alembic/versions/0002_auth_audit.py` (append-only) | E1 ✔ server, E7 local |
-| 11 | Criptare end-to-end ≥ 128 biți | 20 | `mobile/src/crypto/` (AES-256-GCM, P-256 + ML-KEM-768, PBKDF2, Ed25519), `mobile/src/account/flows.ts`, `backend/app/tasks/`, `scripts/show_db.sh` | E2 ✔, E4 (delegare, rekey) |
+| 11 | Criptare end-to-end ≥ 128 biți | 20 | `mobile/src/crypto/` (AES-256-GCM, P-256 + ML-KEM-768, PBKDF2, Ed25519), `mobile/src/account/flows.ts`, `backend/app/tasks/`, `backend/app/tasks/delegation.py` (rekey), `scripts/show_db.sh` | E2 ✔, E4 ✔ (delegare, închiderea cercului) |
 | 12 | Prezentare + versionare | 20 | istoric git, `docs/` | continuu |
 
 ## Structura repository
