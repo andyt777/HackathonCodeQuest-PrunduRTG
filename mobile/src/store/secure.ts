@@ -3,14 +3,29 @@
  * Only the compact 129-byte key bundle is stored (seeds, not the 2.4 KB ML-KEM secret key),
  * which keeps it under the platform's recommended value size.
  */
-import * as SecureStore from 'expo-secure-store';
+import * as NativeSecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 
 import { fromBase64, restoreIdentity, serializeSecrets, toBase64, wipe, type Identity } from '@/crypto/index.ts';
 
-const OPTIONS: SecureStore.SecureStoreOptions = {
+const OPTIONS: NativeSecureStore.SecureStoreOptions = {
   // Never synced to iCloud/backups, readable only while the device is unlocked.
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+  keychainAccessible: NativeSecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
+
+/**
+ * Web (development and testing only) has no OS keystore: secrets stay in memory for the tab's
+ * lifetime and are never written to localStorage. A reload signs out.
+ */
+const memory = new Map<string, string>();
+const SecureStore =
+  Platform.OS === 'web'
+    ? {
+        getItemAsync: async (k: string, _o?: unknown) => memory.get(k) ?? null,
+        setItemAsync: async (k: string, v: string, _o?: unknown) => void memory.set(k, v),
+        deleteItemAsync: async (k: string, _o?: unknown) => void memory.delete(k),
+      }
+    : NativeSecureStore;
 
 const K_IDENTITY = 'reteaua.identity.v1';
 const K_REFRESH = 'reteaua.refresh.v1';
