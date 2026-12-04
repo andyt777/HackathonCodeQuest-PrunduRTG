@@ -13,13 +13,13 @@ export const statusLabel: Record<TaskStatus, string> = {
 };
 
 export const statusColor: Record<TaskStatus, string> = {
-  nou: colors.accent,
-  acceptat: colors.accent,
-  in_lucru: colors.accent,
-  in_revizuire: colors.gold,
+  nou: colors.silk,
+  acceptat: colors.silk,
+  in_lucru: colors.silk,
+  in_revizuire: colors.warning,
   finalizat: colors.success,
-  refuzat: colors.textMuted,
-  anulat: colors.textMuted,
+  refuzat: colors.textFaint,
+  anulat: colors.textFaint,
 };
 
 export const priorityLabel: Record<Priority, string> = {

@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { LinearGradient } from 'expo-linear-gradient';
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/ui/Text';
 import type { DispatchCandidate, DispatchProposal } from '@/api/types';
 import { Avatar } from '@/components/Avatar';
 import { Spider } from '@/components/mascot/Spider';
@@ -18,8 +19,8 @@ const firstName = (c: DispatchCandidate) => c.user.name.split(' ')[0];
 const PRIORITY_DOT: Record<string, string> = {
   scazuta: colors.textMuted,
   normala: colors.success,
-  ridicata: colors.gold,
-  urgenta: colors.gold,
+  ridicata: colors.warning,
+  urgenta: colors.warning,
 };
 
 /** Shared card body: dark graphite face with a soft diagonal streak, like the prototype's foil card. */
@@ -27,7 +28,7 @@ function Shell({ children }: { children: ReactNode }) {
   return (
     <View style={styles.face}>
       <LinearGradient
-        colors={[colors.cardElevated, colors.card, '#121C30']}
+        colors={[colors.cardElevated, colors.card, colors.surface]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -63,7 +64,7 @@ export function ProposalFront({ proposal }: { proposal: DispatchProposal }) {
       </View>
 
       <View style={styles.who}>
-        <Avatar user={best.user} size={44} ringColor={isAgent ? colors.gold : colors.accent} />
+        <Avatar user={best.user} size={46} />
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{best.user.name}</Text>
           <Text style={styles.muted}>{isAgent ? 'Agent AI' : 'Om'} · {best.skills.slice(0, 2).join(', ')}</Text>
@@ -79,7 +80,7 @@ export function ProposalFront({ proposal }: { proposal: DispatchProposal }) {
       <Text style={styles.title} numberOfLines={3}>
         {task.title}
       </Text>
-      <Text style={[styles.muted, deadline.overdue && { color: colors.gold }]}>
+      <Text style={[styles.muted, deadline.overdue && { color: colors.warning }]}>
         {task.category} · ~{task.estimateHours}h · termen {deadline.text}
       </Text>
 
@@ -102,9 +103,9 @@ export function ProposalFront({ proposal }: { proposal: DispatchProposal }) {
 function KeyChip({ candidate }: { candidate: DispatchCandidate }) {
   const has = candidate.alreadyHasKey;
   return (
-    <View style={[styles.keyChip, { backgroundColor: has ? 'rgba(79,195,247,0.12)' : 'rgba(212,176,98,0.14)' }]}>
-      <Ionicons name="key-outline" size={12} color={has ? colors.accent : colors.gold} />
-      <Text style={[styles.keyText, { color: has ? colors.accent : colors.gold }]}>
+    <View style={[styles.keyChip, { backgroundColor: has ? colors.accentSoft : colors.surfaceHigh }]}>
+      <Ionicons name="key-outline" size={12} color={has ? colors.accent : colors.textMuted} />
+      <Text style={[styles.keyText, { color: has ? colors.accent : colors.textMuted }]}>
         {has ? 'are deja cheia · cerc +0' : 'nu are cheia · cerc +1'}
       </Text>
     </View>
@@ -124,7 +125,7 @@ export function ProposalBack({ proposal }: { proposal: DispatchProposal }) {
     <Shell>
       <View style={styles.row}>
         <View style={styles.badge}>
-          <Ionicons name="bulb-outline" size={15} color={colors.gold} />
+          <Ionicons name="bulb-outline" size={15} color={colors.accent} />
           <Text style={styles.badgeText}>De ce {firstName(best)}?</Text>
         </View>
         <Text style={styles.score}>{pct(best.score)}</Text>
@@ -182,7 +183,7 @@ const styles = StyleSheet.create({
     borderRadius: CARD_RADIUS,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
+    borderColor: colors.borderStrong,
   },
   content: { flex: 1, padding: 20 },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 6 },
@@ -198,9 +199,9 @@ const styles = StyleSheet.create({
     marginTop: 18,
     padding: 10,
     borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: colors.border,
   },
   name: { color: colors.text, fontSize: typography.subtitle, fontWeight: '600' },
   keyChip: {
@@ -231,15 +232,15 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(79,195,247,0.10)',
+    backgroundColor: colors.accentSoft,
     borderWidth: 1,
-    borderColor: 'rgba(79,195,247,0.25)',
+    borderColor: 'rgba(62,230,201,0.28)',
   },
   lockText: { color: colors.accent, fontSize: 9, fontWeight: '700', marginTop: 2 },
   bar: {
     height: 6,
     borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.1)',
+    backgroundColor: colors.border,
     marginVertical: 11,
     overflow: 'hidden',
   },
@@ -252,7 +253,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.border,
   },
   altName: { color: colors.text, fontSize: 12.5, fontWeight: '500' },
   altScore: { color: colors.text, fontSize: 12, fontWeight: '600' },

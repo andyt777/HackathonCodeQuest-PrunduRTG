@@ -1,21 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { useEffect, useState } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Text } from '@/components/ui/Text';
 import { useCreateFolderTask, useParentOptions, useTeam } from '@/api/hooks';
 import {
   SKILL_CATALOG,
@@ -25,7 +16,7 @@ import {
   type Priority,
 } from '@/api/types';
 import { classificationLabel, priorityLabel } from '@/lib/labels';
-import { colors, spacing, typography } from '@/theme';
+import { classificationColor, colors, spacing, typography } from '@/theme';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -39,11 +30,7 @@ const DEADLINES = [
 const PRIORITIES: Priority[] = ['scazuta', 'normala', 'ridicata', 'urgenta'];
 const LEVELS: Classification[] = ['nesecret', 'confidential', 'secret'];
 const LEVEL_RANK: Record<Classification, number> = { nesecret: 0, confidential: 1, secret: 2 };
-const LEVEL_COLOR: Record<Classification, string> = {
-  nesecret: colors.success,
-  confidential: colors.accent,
-  secret: colors.gold,
-};
+const LEVEL_COLOR = classificationColor;
 
 const OPEN = { mass: 1, damping: 22, stiffness: 220 };
 
@@ -301,7 +288,7 @@ function Chips({
 }
 
 const styles = StyleSheet.create({
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(5,9,18,0.6)' },
+  scrim: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(3,4,8,0.66)' },
   kav: { flex: 1, justifyContent: 'flex-end' },
   sheet: {
     maxHeight: '88%',
@@ -312,7 +299,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   grabZone: { paddingTop: 12, paddingBottom: 8, alignItems: 'center' },
-  grab: { width: 38, height: 5, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.2)' },
+  grab: { width: 38, height: 5, borderRadius: 3, backgroundColor: colors.borderStrong },
   form: { paddingHorizontal: 22, paddingBottom: spacing.md },
   h3: { color: colors.text, fontSize: 20, fontWeight: '600', marginBottom: 14 },
   input: {
@@ -326,7 +313,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   multiline: { minHeight: 64, marginTop: 8, paddingTop: 12, fontSize: 14, textAlignVertical: 'top' },
-  error: { color: colors.gold, fontSize: 12, marginTop: 6 },
+  error: { color: colors.warning, fontSize: 12, marginTop: 6 },
   label: { color: colors.textMuted, fontSize: 12, marginTop: 16, marginBottom: 8 },
   note: { color: colors.textMuted, fontSize: 11.5, marginTop: 7 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -337,9 +324,9 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: colors.cardElevated,
   },
-  chipOn: { backgroundColor: colors.text },
+  chipOn: { backgroundColor: colors.action },
   chipText: { color: colors.text, fontSize: 12.5, fontWeight: '500' },
-  chipTextOn: { color: colors.background },
+  chipTextOn: { color: colors.onAction },
   levels: { flexDirection: 'row', gap: 6 },
   level: {
     flex: 1,
@@ -356,7 +343,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.accent,
+    backgroundColor: colors.action,
   },
-  addText: { color: colors.background, fontSize: 15, fontWeight: '700' },
+  addText: { color: colors.onAction, fontSize: 15, fontWeight: '700' },
 });

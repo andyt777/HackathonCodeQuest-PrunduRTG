@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { SlideInDown, SlideOutDown } from 'react-native-reanimated';
 
+import { Text } from '@/components/ui/Text';
 import type { Classification, FolderTask, WebNode } from '@/api/types';
 import { Avatar } from '@/components/Avatar';
 import { classificationLabel } from '@/lib/labels';
@@ -28,7 +29,7 @@ export function NodeCard(props: Props) {
   return (
     <Animated.View entering={SlideInDown.springify().damping(18)} exiting={SlideOutDown} style={styles.card}>
       <View style={styles.head}>
-        <Avatar user={node.user} size={44} ringColor={isAgent ? colors.gold : colors.accent} />
+        <Avatar user={node.user} size={46} />
         <View style={{ flex: 1 }}>
           <Text style={styles.name}>{node.user.name}</Text>
           <Text style={styles.muted}>
@@ -110,7 +111,7 @@ function DelegateBody({
           <Ionicons
             name={c.ok ? 'checkmark-circle' : 'close-circle'}
             size={16}
-            color={c.ok ? colors.success : colors.gold}
+            color={c.ok ? colors.success : colors.warning}
           />
           <Text style={styles.checkText}>{c.text}</Text>
         </View>
@@ -120,7 +121,7 @@ function DelegateBody({
         disabled={busy || !clearanceOk}
         onPress={onConfirm}
         style={[styles.primary, (!clearanceOk || busy) && { opacity: 0.4 }]}>
-        <Ionicons name="git-branch-outline" size={16} color={colors.background} />
+        <Ionicons name="git-branch-outline" size={16} color={colors.onAction} />
         <Text style={styles.primaryText}>{busy ? 'Se deleagă…' : `Deleagă lui ${first}`}</Text>
       </Pressable>
       <Text style={styles.tip}>Regulile se verifică pe server; cheia taskului se împachetează pentru {first}.</Text>
@@ -178,9 +179,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
-    borderColor: colors.accent,
+    borderColor: colors.borderStrong,
   },
-  secondaryText: { color: colors.accent, fontWeight: '600' },
+  secondaryText: { color: colors.text, fontWeight: '600' },
   tip: { color: colors.textMuted, fontSize: 11, textAlign: 'center' },
   question: { color: colors.text, fontSize: 15, fontWeight: '600', lineHeight: 20 },
   check: { flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -192,7 +193,7 @@ const styles = StyleSheet.create({
     gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.accent,
+    backgroundColor: colors.action,
   },
-  primaryText: { color: colors.background, fontWeight: '700', fontSize: 14.5 },
+  primaryText: { color: colors.onAction, fontWeight: '700', fontSize: 14.5 },
 });

@@ -3,10 +3,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/ui/Text';
 import { queryKeys, useDecideProposal, useProposals } from '@/api/hooks';
 import { resetMockProposals } from '@/api/mock/client';
 import type { DispatchProposal } from '@/api/types';
@@ -15,6 +15,8 @@ import { HangingCard, STACK_STEP, THREAD, type HangingCardHandle } from '@/compo
 import { Button } from '@/components/Button';
 import { Spider } from '@/components/mascot/Spider';
 import { useToast } from '@/components/Toast';
+import { Screen } from '@/components/ui/Screen';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { colors, spacing, typography } from '@/theme';
 
 /** Height of the spider above the thread's anchor point. */
@@ -100,16 +102,16 @@ export default function ApprovalsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.header}>
-        <View>
-          <Text style={styles.eyebrow}>Propuneri de la Dispecer</Text>
-          <Text style={styles.title}>Aprobă</Text>
-        </View>
-        <View style={styles.countPill}>
-          <Text style={styles.countText}>{queue.length} de aprobat</Text>
-        </View>
-      </View>
+    <Screen>
+      <ScreenHeader
+        eyebrow="Propuneri de la Dispecer"
+        title="Aprobă"
+        right={
+          <View style={styles.countPill}>
+            <Text style={styles.countText}>{queue.length} de aprobat</Text>
+          </View>
+        }
+      />
 
       <View
         style={styles.tray}
@@ -118,7 +120,7 @@ export default function ApprovalsScreen() {
           setLayout((l) => ({ ...l, trayY: y }));
         }}>
         <LinearGradient
-          colors={['rgba(212,176,98,0.16)', 'rgba(212,176,98,0.03)']}
+          colors={['rgba(233,196,106,0.16)', 'rgba(233,196,106,0.03)']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={StyleSheet.absoluteFill}
@@ -204,7 +206,7 @@ export default function ApprovalsScreen() {
 
       {top && (
         <View style={styles.controls}>
-          <Text style={[styles.hint, hint === 'armed' && { color: colors.gold }]}>{HINTS[hint]}</Text>
+          <Text style={[styles.hint, hint === 'armed' && { color: colors.warning }]}>{HINTS[hint]}</Text>
           <View style={styles.actions}>
             <RoundButton icon="close" label="Respinge" onPress={() => card.current?.reject()} />
             <RoundButton icon="refresh" label="Întoarce" onPress={() => card.current?.flip()} />
@@ -214,7 +216,7 @@ export default function ApprovalsScreen() {
       )}
 
       {toast.element}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
@@ -235,38 +237,28 @@ function RoundButton({
       accessibilityLabel={label}
       onPress={onPress}
       style={({ pressed }) => [styles.round, gold && styles.roundGold, pressed && { transform: [{ scale: 0.94 }] }]}>
-      <Ionicons name={icon} size={22} color={gold ? '#2B1D02' : colors.text} />
+      <Ionicons name={icon} size={22} color={gold ? colors.ink : colors.text} />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    paddingHorizontal: 22,
-    paddingTop: spacing.md,
-  },
-  eyebrow: { color: colors.textMuted, fontSize: 12.5 },
-  title: { color: colors.text, fontSize: 28, fontWeight: '600', letterSpacing: -0.5, marginTop: 2 },
   countPill: {
     marginTop: 8,
     paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: 'rgba(212,176,98,0.14)',
+    backgroundColor: colors.goldSoft,
   },
   countText: { color: colors.gold, fontSize: 12, fontWeight: '600' },
   tray: {
     marginHorizontal: 22,
-    marginTop: spacing.lg,
+    marginTop: spacing.sm,
     height: 56,
     borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(212,176,98,0.25)',
+    borderColor: 'rgba(233,196,106,0.25)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
@@ -284,7 +276,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  chipText: { color: '#3A2800', fontSize: 11, fontWeight: '700' },
+  chipText: { color: colors.ink, fontSize: 11, fontWeight: '700' },
   stage: { flex: 1, marginTop: spacing.sm },
   anchor: { position: 'absolute', left: 0, right: 0, height: 0 },
   spider: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
@@ -317,9 +309,9 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.06)',
+    backgroundColor: colors.surfaceRaised,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.border,
   },
-  roundGold: { backgroundColor: colors.gold, borderWidth: 0 },
+  roundGold: { backgroundColor: colors.gold, borderColor: colors.gold },
 });

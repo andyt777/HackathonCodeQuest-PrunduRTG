@@ -1,10 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import type { SharedValue } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Text } from '@/components/ui/Text';
 import type { FolderTask } from '@/api/types';
 import { priorityColor } from '@/components/dosar/FolderPill';
 import { colors } from '@/theme';
@@ -111,10 +112,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F2F5FA',
+    backgroundColor: colors.paper,
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  pillText: { color: '#16223A', fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  pillText: { color: colors.paperInk, fontSize: 12, fontWeight: '600', flexShrink: 1 },
   empty: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12 },
   emptyText: { color: colors.textMuted, fontSize: 11.5 },
 });

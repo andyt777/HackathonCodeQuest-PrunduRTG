@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -14,6 +14,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Text } from '@/components/ui/Text';
 import type { FolderTask, Priority } from '@/api/types';
 import { colors } from '@/theme';
 
@@ -22,7 +23,7 @@ const ROW = 48;
 const GAP = 10;
 
 export const priorityColor = (p: Priority) =>
-  p === 'urgenta' || p === 'ridicata' ? colors.gold : p === 'normala' ? colors.success : colors.textMuted;
+  p === 'urgenta' || p === 'ridicata' ? colors.warning : p === 'normala' ? colors.success : colors.textMuted;
 
 export type PillSpot = { x: number; y: number; r: number; w: number };
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -225,7 +226,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    backgroundColor: '#F2F5FA',
+    backgroundColor: colors.paper,
     shadowColor: '#000',
     shadowOpacity: 0.35,
     shadowRadius: 12,
@@ -233,5 +234,5 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  text: { flex: 1, color: '#16223A', fontSize: 12.5, fontWeight: '600' },
+  text: { flex: 1, color: colors.paperInk, fontSize: 12.5, fontWeight: '600' },
 });

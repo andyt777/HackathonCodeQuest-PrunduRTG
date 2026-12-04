@@ -1,7 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   GestureDetector,
   usePanGesture,
@@ -17,8 +17,8 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Text } from '@/components/ui/Text';
 import { useDelegateFolderTask, useFolder, useTaskCircle, useTasks, useTeamWeb } from '@/api/hooks';
 import type { Classification, FolderTask, TaskCircle, WebNode } from '@/api/types';
 import { Spider } from '@/components/mascot/Spider';
@@ -29,6 +29,9 @@ import { SpiderWalker, type Segment } from '@/components/panza/SpiderWalker';
 import { circleLinks, WebCanvas } from '@/components/panza/WebCanvas';
 import { WebNodeView, type NodeState } from '@/components/panza/WebNodeView';
 import { useToast } from '@/components/Toast';
+import { Chip } from '@/components/ui/Chip';
+import { Screen } from '@/components/ui/Screen';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { statusColor } from '@/lib/labels';
 import { colors, spacing } from '@/theme';
 
@@ -56,7 +59,6 @@ export default function PanzaScreen() {
   const [dragTask, setDragTask] = useState<FolderTask | null>(null);
   const [area, setArea] = useState({ x: 0, y: 0, w: 0, h: 0 });
   const rootRef = useRef<ComponentRef<typeof View>>(null);
-  const insets = useSafeAreaInsets();
 
   // Shared drivers: ambient clock, zoom/pan, drag ghost, web position for hit tests.
   const clock = useSharedValue(0);
@@ -191,27 +193,23 @@ export default function PanzaScreen() {
   };
 
   return (
-    <View
+    <Screen
       ref={rootRef}
-      style={[styles.root, { paddingTop: insets.top }]}
       onLayout={() =>
         rootRef.current?.measureInWindow((x: number, y: number) => {
           rootOffset.set({ x, y });
         })
       }>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>Cercul celor care știu</Text>
-        <Text style={styles.title}>Pânza</Text>
-      </View>
+      <ScreenHeader eyebrow="Cercul celor care știu" title="Pânza" />
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipsBar}>
-        <Chip label="Toată echipa" on={!taskId} onPress={() => setTaskId(null)} />
+        <Chip label="Toată echipa" selected={!taskId} onPress={() => setTaskId(null)} />
         {tasks.map((t) => (
           <Chip
             key={t.id}
             label={t.title}
             dot={statusColor[t.status]}
-            on={taskId === t.id}
+            selected={taskId === t.id}
             onPress={() => {
               setTaskId(t.id);
               setFocusId(null);
@@ -302,7 +300,7 @@ export default function PanzaScreen() {
         <NodeCard mode="profile" node={nodes.find((n) => n.user.id === focusId)!} onClose={() => setFocusId(null)} />
       ) : null}
       {toast.element}
-    </View>
+    </Screen>
   );
 }
 
@@ -320,44 +318,9 @@ function summary(circle: TaskCircle | undefined, taskId: string | null, nodes?: 
   return `Cerc: ${circle.keyHolders.length} au cheia · ${circle.delegationCount}/${circle.delegationLimit} delegări · cheie v${circle.keyVersion}`;
 }
 
-function Chip({ label, on, dot, onPress }: { label: string; on: boolean; dot?: string; onPress: () => void }) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on }}
-      style={[styles.chip, on && styles.chipOn]}>
-      {dot && <View style={[styles.dot, { backgroundColor: dot }]} />}
-      <Text style={[styles.chipText, on && styles.chipTextOn]} numberOfLines={1}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  header: { paddingHorizontal: 22, paddingTop: spacing.md },
-  eyebrow: { color: colors.textMuted, fontSize: 12.5 },
-  title: { color: colors.text, fontSize: 28, fontWeight: '600', letterSpacing: -0.5, marginTop: 2 },
-  chipsBar: { flexGrow: 0, marginTop: spacing.md },
+  chipsBar: { flexGrow: 0, marginTop: spacing.xs },
   chips: { paddingHorizontal: 18, gap: 6 },
-  chip: {
-    maxWidth: 200,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  chipOn: { backgroundColor: colors.text, borderColor: colors.text },
-  chipText: { color: colors.text, fontSize: 12.5, fontWeight: '500', flexShrink: 1 },
-  chipTextOn: { color: colors.background },
-  dot: { width: 7, height: 7, borderRadius: 4 },
   summary: { color: colors.textMuted, fontSize: 12, paddingHorizontal: 22, marginTop: 10 },
   area: { flex: 1, overflow: 'hidden' },
   web: { position: 'absolute' },
@@ -387,12 +350,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: '#F2F5FA',
+    backgroundColor: colors.paper,
     zIndex: 30,
     shadowColor: '#000',
     shadowOpacity: 0.4,
     shadowRadius: 14,
     elevation: 8,
   },
-  ghostText: { color: '#16223A', fontSize: 12, fontWeight: '600', flex: 1 },
+  ghostText: { color: colors.paperInk, fontSize: 12, fontWeight: '600', flex: 1 },
 });

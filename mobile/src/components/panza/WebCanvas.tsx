@@ -11,7 +11,7 @@ import Animated, {
 import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
 import type { Classification, TaskCircle, TeamWeb } from '@/api/types';
-import { colors } from '@/theme';
+import { classificationColor, colors } from '@/theme';
 
 import {
   RING_LABEL,
@@ -88,19 +88,19 @@ export function WebCanvas({ size, web, pos, circle, focusId, clock }: Props) {
         );
       })}
 
-      <Path d={paths.spokes} stroke={colors.textMuted} strokeOpacity={0.22} strokeWidth={0.8} fill="none" />
-      <Path d={paths.silk} stroke={colors.textMuted} strokeOpacity={0.16} strokeWidth={0.7} fill="none" />
+      <Path d={paths.spokes} stroke={colors.silk} strokeOpacity={0.2} strokeWidth={0.9} fill="none" />
+      <Path d={paths.silk} stroke={colors.silk} strokeOpacity={0.14} strokeWidth={0.8} fill="none" />
       {paths.rings.map(({ ring, d, r }) => {
         const dim = fogged.includes(ring);
         return (
           <G key={ring}>
-            <Path d={d} stroke={colors.accent} strokeOpacity={dim ? 0.08 : 0.3} strokeWidth={1.2} fill="none" />
+            <Path d={d} stroke={classificationColor[ring]} strokeOpacity={dim ? 0.1 : 0.45} strokeWidth={1.4} fill="none" />
             <SvgText
               x={c}
               y={c - r - 6}
-              fill={dim ? colors.textMuted : colors.accent}
-              fillOpacity={dim ? 0.5 : 0.75}
-              fontSize={9.5}
+              fill={dim ? colors.textMuted : classificationColor[ring]}
+              fillOpacity={dim ? 0.55 : 0.9}
+              fontSize={10.5}
               fontWeight="600"
               fontFamily={LABEL_FONT}
               textAnchor="middle">
@@ -124,9 +124,9 @@ export function WebCanvas({ size, web, pos, circle, focusId, clock }: Props) {
           <Path
             key={key}
             d={threadPath(a, b, size).d}
-            stroke={touches ? colors.accent : colors.text}
+            stroke={touches ? colors.action : colors.silk}
             strokeOpacity={opacity}
-            strokeWidth={0.8 + Math.min(e.count, 4) * 0.5}
+            strokeWidth={1.2 + Math.min(e.count, 4) * 0.6}
             fill="none"
           />
         );
@@ -202,7 +202,7 @@ function CutThread({ a, ctrl, b }: { a: Point; ctrl: Point; b: Point }) {
     <G>
       <AnimatedPath
         d={`M${a.x} ${a.y} Q${c1.x} ${c1.y} ${m.x} ${m.y}`}
-        stroke={colors.gold}
+        stroke={colors.silk}
         strokeWidth={2.4}
         strokeLinecap="round"
         strokeDasharray={`${len} ${len}`}
@@ -211,7 +211,7 @@ function CutThread({ a, ctrl, b }: { a: Point; ctrl: Point; b: Point }) {
       />
       <AnimatedPath
         d={`M${b.x} ${b.y} Q${c2.x} ${c2.y} ${m.x} ${m.y}`}
-        stroke={colors.gold}
+        stroke={colors.silk}
         strokeWidth={2.4}
         strokeLinecap="round"
         strokeDasharray={`${len} ${len}`}

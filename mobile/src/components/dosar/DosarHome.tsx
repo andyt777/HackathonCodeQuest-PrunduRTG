@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   Easing,
   Extrapolation,
@@ -15,12 +15,16 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Text } from '@/components/ui/Text';
 import { useFolder, useHomeStats, useMe, useSendToDispatcher } from '@/api/hooks';
+import { Avatar } from '@/components/Avatar';
 import { useToast } from '@/components/Toast';
-import { colors, spacing } from '@/theme';
+import { Screen } from '@/components/ui/Screen';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { Surface } from '@/components/ui/Surface';
+import { colors } from '@/theme';
 
 import { Envelope, ENV_H, ENV_W } from './Envelope';
 import { Folder, FOLDER_H, FOLDER_W, OPEN_DROP } from './Folder';
@@ -178,24 +182,35 @@ export function DosarHome() {
       : 'Trimite Dispecerului';
 
   return (
-    <SafeAreaView style={styles.root} edges={['top']}>
-      <View style={styles.header}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>{isOpen ? 'Pas 1 · Trage taskurile în plic' : today()}</Text>
-          <Text style={styles.title}>{isOpen ? 'Taskuri noi' : `Bună, ${first}`}</Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={isOpen ? 'Închide dosarul' : 'Setări'}
-          onPress={isOpen ? closeFolder : () => router.push('/settings')}
-          style={[styles.avatar, isOpen && styles.avatarClose]}>
-          {isOpen ? (
-            <Ionicons name="close" size={20} color={colors.text} />
-          ) : (
-            <Text style={styles.avatarText}>{me?.initials}</Text>
-          )}
-        </Pressable>
-      </View>
+    <Screen>
+      <ScreenHeader
+        eyebrow={isOpen ? 'Pas 1 · Trage taskurile în plic' : today()}
+        title={isOpen ? 'Taskuri noi' : `Bună, ${first}`}
+        right={
+          <View style={styles.headerRight}>
+            {!isOpen && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Notificări"
+                onPress={() => router.push('/notifications')}
+                style={styles.iconButton}>
+                <Ionicons name="notifications-outline" size={19} color={colors.text} />
+              </Pressable>
+            )}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={isOpen ? 'Închide dosarul' : 'Setări'}
+              onPress={isOpen ? closeFolder : () => router.push('/settings')}
+              style={isOpen ? styles.iconButton : undefined}>
+              {isOpen ? (
+                <Ionicons name="close" size={20} color={colors.text} />
+              ) : me ? (
+                <Avatar user={me} size={42} />
+              ) : null}
+            </Pressable>
+          </View>
+        }
+      />
 
       <View
         style={styles.scene}
@@ -233,8 +248,8 @@ export function DosarHome() {
                   accessibilityRole="button"
                   onPress={() => setSheet(true)}
                   style={({ pressed }) => [styles.pillButton, styles.primary, pressed && styles.pressed]}>
-                  <Ionicons name="add" size={16} color={colors.background} />
-                  <Text style={[styles.pillButtonText, { color: colors.background }]}>Task nou</Text>
+                  <Ionicons name="add" size={16} color={colors.onAction} />
+                  <Text style={[styles.pillButtonText, { color: colors.onAction }]}>Task nou</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -295,53 +310,35 @@ export function DosarHome() {
         }}
       />
       {toast.element}
-    </SafeAreaView>
+    </Screen>
   );
 }
 
 function Tile({ value, label, gold }: { value: number | undefined; label: string; gold?: boolean }) {
   return (
-    <View style={styles.tile}>
+    <Surface style={styles.tile} rounded={18}>
       <Text style={[styles.tileValue, gold && !!value && { color: colors.gold }]}>{value ?? '–'}</Text>
       <Text style={styles.tileLabel}>{label}</Text>
-    </View>
+    </Surface>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingHorizontal: 22,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-  },
-  eyebrow: { color: colors.textMuted, fontSize: 12.5 },
-  title: { color: colors.text, fontSize: 28, fontWeight: '600', letterSpacing: -0.5, marginTop: 2 },
-  avatar: {
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  iconButton: {
     width: 42,
     height: 42,
     borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.cardElevated,
-    borderWidth: 2,
-    borderColor: colors.accent,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
-  avatarClose: { borderColor: colors.border },
-  avatarText: { color: colors.text, fontWeight: '700' },
   scene: { flex: 1, userSelect: 'none' },
   tiles: { position: 'absolute', top: 0, left: 22, right: 22, flexDirection: 'row', gap: 8 },
-  tile: {
-    flex: 1,
-    padding: 12,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.07)',
-  },
-  tileValue: { color: colors.text, fontSize: 20, fontWeight: '600' },
+  tile: { flex: 1, padding: 12 },
+  tileValue: { color: colors.text, fontSize: 21, fontWeight: '700', letterSpacing: -0.4 },
   tileLabel: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   folder: { position: 'absolute', zIndex: 2 },
   closedUi: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 },
@@ -354,11 +351,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.08)',
+    backgroundColor: colors.border,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
+    borderColor: colors.border,
   },
-  primary: { backgroundColor: colors.accent, borderColor: colors.accent },
+  primary: { backgroundColor: colors.action, borderColor: colors.action },
   pressed: { transform: [{ scale: 0.96 }] },
   pillButtonText: { color: colors.text, fontSize: 13, fontWeight: '600' },
   envelope: { position: 'absolute', zIndex: 3 },
@@ -377,7 +374,7 @@ const styles = StyleSheet.create({
   sendBusy: { backgroundColor: colors.cardElevated },
   sendFill: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: 'rgba(79,195,247,0.35)',
+    backgroundColor: colors.accentSoft,
     transformOrigin: ['0%', '50%', 0],
   },
   sendText: { color: colors.background, fontSize: 15, fontWeight: '600', flexShrink: 1 },
