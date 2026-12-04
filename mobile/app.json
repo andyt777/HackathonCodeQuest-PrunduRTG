@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "ro.prundurtg.reteaua",
-      "permissions": ["android.permission.RECORD_AUDIO"],
+      "permissions": ["android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"],
       "adaptiveIcon": {
         "backgroundColor": "#14110E",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
