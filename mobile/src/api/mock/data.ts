@@ -145,3 +145,71 @@ export const tasks: TaskSummary[] = [
     chain: [creator(maria, -HOUR)],
   },
 ];
+
+/** Dispatcher proposals waiting in Aprobări (built by the deterministic mock Dispatcher). */
+export const proposalInputs = [
+  {
+    id: 'p-1',
+    task: {
+      id: 't-sub-1',
+      title: 'Verificarea valorii din contract și anexa 2',
+      category: 'Contracte',
+      estimateHours: 4,
+      priority: 'ridicata',
+      classification: 'confidential',
+      deadline: iso(2 * DAY),
+      delegationCount: 1,
+      delegationLimit: 3,
+      keyHolders: [ana.id, mihai.id],
+      alreadyAssigned: [ana.id],
+    },
+  },
+  {
+    id: 'p-2',
+    task: {
+      id: 't-sub-2',
+      title: 'Notificare către furnizor privind termenul',
+      category: 'Redactare',
+      estimateHours: 2,
+      priority: 'normala',
+      classification: 'confidential',
+      deadline: iso(4 * DAY),
+      delegationCount: 1,
+      delegationLimit: 3,
+      keyHolders: [ana.id, ioana.id],
+      alreadyAssigned: [ana.id],
+    },
+  },
+  {
+    id: 'p-3',
+    task: {
+      id: 't-memo',
+      title: 'Revizuirea memo-ului intern',
+      category: 'Contracte',
+      estimateHours: 3,
+      priority: 'normala',
+      classification: 'secret',
+      deadline: iso(9 * DAY),
+      delegationCount: 0,
+      delegationLimit: 3,
+      keyHolders: [maria.id, ana.id],
+      alreadyAssigned: [ana.id],
+    },
+  },
+  {
+    id: 'p-4',
+    task: {
+      id: 't-sub-3',
+      title: 'Migrarea bazei de date a contractelor',
+      category: 'Baze de date',
+      estimateHours: 8,
+      priority: 'urgenta',
+      classification: 'confidential',
+      deadline: iso(-5 * HOUR),
+      delegationCount: 2,
+      delegationLimit: 3,
+      keyHolders: [ana.id, ioana.id],
+      alreadyAssigned: [ana.id, ioana.id],
+    },
+  },
+] as const;
