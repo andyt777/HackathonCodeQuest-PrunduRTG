@@ -1,42 +1,57 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, View } from 'react-native';
 
 import type { UserSummary } from '@/api/types';
-import { colors } from '@/theme';
+import { Text } from '@/components/ui/Text';
+import { colors, personGradient } from '@/theme';
 
 type Props = {
   user: UserSummary;
+  /** Outer size, ring included (the footprint never changes with the ring). */
   size?: number;
-  /** Ring colour; dashed when the assignment is still pending. */
+  /** Status ring, e.g. dew = holds the key; dashed = pending. None by default. */
   ringColor?: string;
   dashed?: boolean;
   dimmed?: boolean;
 };
 
-/** Initials avatar. Humans are circles, AI agents are rounded squares (visibly "special members"). */
-export function Avatar({ user, size = 32, ringColor = colors.border, dashed, dimmed }: Props) {
+/** AI agents are silver silk; people get a stable hue of their own. */
+const AGENT_GRADIENT: [string, string] = ['#F1F4F9', '#9AA6BC'];
+
+/**
+ * Initials avatar. People are circles with their own gradient; agents are rounded squares in
+ * silver, so a glance tells who is human. The status ring sits outside the fill with a thin gap.
+ */
+export function Avatar({ user, size = 32, ringColor, dashed, dimmed }: Props) {
   const isAgent = user.type === 'agent';
+  const inner = size - 6;
+  const shape = (s: number) => (isAgent ? s * 0.3 : s / 2);
   return (
     <View
       style={[
-        styles.base,
+        styles.ring,
         {
           width: size,
           height: size,
-          borderRadius: isAgent ? size * 0.28 : size / 2,
-          borderColor: ringColor,
+          borderRadius: shape(size),
+          borderColor: ringColor ?? 'transparent',
           borderStyle: dashed ? 'dashed' : 'solid',
-          backgroundColor: isAgent ? colors.cardElevated : colors.background,
-          opacity: dimmed ? 0.45 : 1,
+          opacity: dimmed ? 0.4 : 1,
         },
       ]}>
-      <Text style={[styles.initials, { fontSize: size * 0.36, color: isAgent ? colors.gold : colors.text }]}>
-        {user.initials}
-      </Text>
+      <LinearGradient
+        colors={isAgent ? AGENT_GRADIENT : personGradient(user.id)}
+        start={{ x: 0.15, y: 0 }}
+        end={{ x: 0.85, y: 1 }}
+        style={[styles.fill, { width: inner, height: inner, borderRadius: shape(inner) }]}>
+        <Text style={[styles.initials, { fontSize: Math.max(9, inner * 0.38) }]}>{user.initials}</Text>
+      </LinearGradient>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  base: { alignItems: 'center', justifyContent: 'center', borderWidth: 2 },
-  initials: { fontWeight: '700', letterSpacing: 0.5 },
+  ring: { alignItems: 'center', justifyContent: 'center', borderWidth: 1.5 },
+  fill: { alignItems: 'center', justifyContent: 'center' },
+  initials: { color: colors.paperInk, fontWeight: '800', letterSpacing: 0.3 },
 });
