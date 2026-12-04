@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
   },
   toggleOn: { backgroundColor: colors.action },
   toggleText: { color: colors.textMuted, fontSize: 12.5, fontWeight: '700' },
-  server: { padding: spacing.lg, gap: 8, borderColor: 'rgba(62,230,201,0.3)' },
+  server: { padding: spacing.lg, gap: 8, borderColor: 'rgba(242,184,75,0.3)' },
   serverHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
   serverTitle: { color: colors.accent, fontSize: 13, fontWeight: '700' },
   serverNote: { color: colors.textMuted, fontSize: 12, lineHeight: 17, marginTop: 4 },

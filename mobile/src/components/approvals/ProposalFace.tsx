@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.accentSoft,
     borderWidth: 1,
-    borderColor: 'rgba(62,230,201,0.28)',
+    borderColor: 'rgba(242,184,75,0.28)',
   },
   lockText: { color: colors.accent, fontSize: 9, fontWeight: '700', marginTop: 2 },
   bar: {

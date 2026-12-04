@@ -289,7 +289,7 @@ export default function PanzaScreen() {
       />
 
       <Animated.View style={[styles.ghost, ghostStyle]} pointerEvents="none">
-        <Ionicons name="document-text-outline" size={14} color="#16223A" />
+        <Ionicons name="document-text-outline" size={14} color="#2A2119" />
         <Text style={styles.ghostText} numberOfLines={1}>
           {dragTask?.title}
         </Text>

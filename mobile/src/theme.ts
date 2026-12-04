@@ -1,10 +1,10 @@
 /**
- * REȚEAUA visual identity – "Mătase" (spider silk). Dark only.
+ * REȚEAUA visual identity – "Mătase" (spider silk), warm night: silk in lamplight. Dark only.
  *
  * Every colour has ONE meaning:
- *   accent (dew)  → the key, encryption, the circle of people who know. Nothing else.
+ *   accent (honey) → the key, encryption, the circle of people who know. Nothing else.
  *   action        → primary buttons (near-white, like silk catching light).
- *   gold          → approved / achieved.
+ *   gold (sage)   → approved / achieved.
  *   warning       → needs attention (deadline, about to reject).
  *   danger        → security alerts only (Santinela, revoked, quarantine).
  *   classification.* → Nesecret / Confidențial / Secret, the same everywhere.
@@ -12,20 +12,20 @@
 import type { Classification } from '@/api/types';
 
 const palette = {
-  ink: '#07090E',
-  haze: '#121826',
-  surface: '#0F141F',
-  raised: '#161D2C',
-  high: '#1E2738',
-  silk: '#C9D2E3',
-  pearl: '#F4F6FA',
-  dew: '#3EE6C9',
-  gold: '#E9C46A',
-  amber: '#F5A524',
-  red: '#FF5470',
-  green: '#8BE38F',
-  slate: '#6B7A93',
-  orchid: '#E879F9',
+  ink: '#14110E',
+  haze: '#241D16',
+  surface: '#1E1A16',
+  raised: '#26211C',
+  high: '#322A22',
+  silk: '#D9CDBB',
+  pearl: '#F3EDE4',
+  dew: '#F2B84B',
+  gold: '#9CCB7A',
+  amber: '#E8894A',
+  red: '#E5484D',
+  green: '#9CCB7A',
+  slate: '#8A7F72',
+  orchid: '#E07A5F',
 } as const;
 
 export const colors = {
@@ -34,31 +34,31 @@ export const colors = {
   surface: palette.surface,
   surfaceRaised: palette.raised,
   surfaceHigh: palette.high,
-  border: 'rgba(201,210,227,0.09)',
-  borderStrong: 'rgba(201,210,227,0.18)',
+  border: 'rgba(217,205,187,0.09)',
+  borderStrong: 'rgba(217,205,187,0.18)',
   /** 1px highlight on the top edge of raised surfaces. */
   edge: 'rgba(255,255,255,0.07)',
   silk: palette.silk,
 
   text: palette.pearl,
-  textMuted: '#8B96AB',
-  textFaint: '#5C6880',
+  textMuted: '#A89A88',
+  textFaint: '#73685B',
 
   accent: palette.dew,
-  accentSoft: 'rgba(62,230,201,0.13)',
+  accentSoft: 'rgba(242,184,75,0.13)',
   action: palette.pearl,
   onAction: palette.ink,
   gold: palette.gold,
-  goldSoft: 'rgba(233,196,106,0.14)',
+  goldSoft: 'rgba(156,203,122,0.14)',
   /** Dark ink for text on gold / on light pills. */
   ink: '#1A1406',
   warning: palette.amber,
-  warningSoft: 'rgba(245,165,36,0.14)',
+  warningSoft: 'rgba(232,137,74,0.14)',
   danger: palette.red,
   success: palette.green,
   /** Light "paper" objects: pills, slips, envelope. */
-  paper: '#E8ECF3',
-  paperInk: '#0F141F',
+  paper: '#F1E9DC',
+  paperInk: '#1E1A16',
   redaction: '#000000',
 
   // Legacy names kept so older screens keep working while they move to the roles above.

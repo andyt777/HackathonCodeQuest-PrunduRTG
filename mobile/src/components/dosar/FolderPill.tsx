@@ -208,7 +208,7 @@ export function FolderPill({
           {task.title}
         </Text>
         {task.returned && <Ionicons name="arrow-undo" size={12} color={colors.textMuted} />}
-        {task.classification === 'secret' && <Ionicons name="lock-closed" size={12} color="#4A5A78" />}
+        {task.classification === 'secret' && <Ionicons name="lock-closed" size={12} color="#6B5D4D" />}
       </Animated.View>
     </GestureDetector>
   );

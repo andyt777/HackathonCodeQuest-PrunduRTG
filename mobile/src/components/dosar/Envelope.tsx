@@ -54,7 +54,7 @@ export function Envelope({ open, hot, seal, fly, bump, letter }: Props) {
     };
   });
   const glowStyle = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(hot.get(), [0, 1], ['rgba(62,230,201,0)', 'rgba(62,230,201,0.9)']),
+    borderColor: interpolateColor(hot.get(), [0, 1], ['rgba(242,184,75,0)', 'rgba(242,184,75,0.9)']),
   }));
   // The flap swings from pointing up (open, behind the slips) to down (sealed, in front).
   const flapBackStyle = useAnimatedStyle(() => ({
@@ -92,8 +92,8 @@ export function Envelope({ open, hot, seal, fly, bump, letter }: Props) {
         <Svg width={ENV_W} height={ENV_H} style={StyleSheet.absoluteFill}>
           <Defs>
             <SvgGradient id="pocket" x1="0" y1="0" x2="0.3" y2="1">
-              <Stop offset="0" stopColor="#EEF2F8" />
-              <Stop offset="1" stopColor="#CDD6E4" />
+              <Stop offset="0" stopColor="#F3ECE0" />
+              <Stop offset="1" stopColor="#D9CDB9" />
             </SvgGradient>
           </Defs>
           <Polygon points={`0,0 ${ENV_W / 2},${ENV_H * 0.58} ${ENV_W},0 ${ENV_W},${ENV_H} 0,${ENV_H}`} fill="url(#pocket)" />
@@ -118,8 +118,8 @@ function Flap() {
     <Svg width={ENV_W} height={FLAP_H}>
       <Defs>
         <SvgGradient id="flap" x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor="#DCE3EE" />
-          <Stop offset="1" stopColor="#C3CDDD" />
+          <Stop offset="0" stopColor="#E6DCCB" />
+          <Stop offset="1" stopColor="#CFC2AC" />
         </SvgGradient>
       </Defs>
       <Polygon points={`0,0 ${ENV_W},0 ${ENV_W / 2},${FLAP_H}`} fill="url(#flap)" />
@@ -129,7 +129,7 @@ function Flap() {
 
 const styles = StyleSheet.create({
   root: { width: ENV_W, height: ENV_H },
-  back: { ...StyleSheet.absoluteFill, borderRadius: 12, backgroundColor: '#B7C0D0' },
+  back: { ...StyleSheet.absoluteFill, borderRadius: 12, backgroundColor: '#C2B49D' },
   glow: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 3 },
   flap: { position: 'absolute', left: 0, top: 0, width: ENV_W, height: FLAP_H, transformOrigin: ['50%', 0, 0] },
   slips: { position: 'absolute', left: 22, right: 22, top: 0, height: 0 },
@@ -140,7 +140,7 @@ const styles = StyleSheet.create({
     gap: 6,
     padding: 8,
     borderRadius: 6,
-    backgroundColor: '#FBFCFE',
+    backgroundColor: '#FDF9F2',
     shadowColor: '#000',
     shadowOpacity: 0.15,
     shadowRadius: 4,

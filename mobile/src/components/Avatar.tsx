@@ -16,7 +16,7 @@ type Props = {
 };
 
 /** AI agents are silver silk; people get a stable hue of their own. */
-const AGENT_GRADIENT: [string, string] = ['#F1F4F9', '#9AA6BC'];
+const AGENT_GRADIENT: [string, string] = ['#F7F1E8', '#A89A86'];
 
 /**
  * Initials avatar. People are circles with their own gradient; agents are rounded squares in

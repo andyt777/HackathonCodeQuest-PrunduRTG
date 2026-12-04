@@ -124,7 +124,7 @@ export default function ApprovalsScreen() {
           setLayout((l) => ({ ...l, trayY: y }));
         }}>
         <LinearGradient
-          colors={['rgba(233,196,106,0.16)', 'rgba(233,196,106,0.03)']}
+          colors={['rgba(156,203,122,0.16)', 'rgba(156,203,122,0.03)']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 0 }}
           style={StyleSheet.absoluteFill}
@@ -262,7 +262,7 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     overflow: 'hidden',
     borderWidth: 1,
-    borderColor: 'rgba(233,196,106,0.25)',
+    borderColor: 'rgba(156,203,122,0.25)',
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 14,
