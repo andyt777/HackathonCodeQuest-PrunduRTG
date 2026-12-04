@@ -1,7 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, withSpring, type SharedValue } from 'react-native-reanimated';
 
+import { Text } from '@/components/ui/Text';
 import type { WebNode } from '@/api/types';
 import { Avatar } from '@/components/Avatar';
 import { colors } from '@/theme';
@@ -25,11 +26,11 @@ type Props = {
 };
 
 const RING: Record<NodeState, { color: string; dashed?: boolean; opacity: number }> = {
-  normal: { color: colors.border, opacity: 1 },
+  normal: { color: 'transparent', opacity: 1 },
   holder: { color: colors.accent, opacity: 1 },
-  former: { color: colors.gold, dashed: true, opacity: 0.8 },
-  outside: { color: colors.border, opacity: 0.5 },
-  fogged: { color: colors.border, opacity: 0.28 },
+  former: { color: colors.textMuted, dashed: true, opacity: 0.75 },
+  outside: { color: 'transparent', opacity: 0.5 },
+  fogged: { color: 'transparent', opacity: 0.28 },
 };
 
 /** A person or agent on the web: avatar on its clearance ring, first name and a load bar. */
@@ -39,10 +40,10 @@ export function WebNodeView({ node, index, at, state, focused, hoverIdx, onPress
     const hover = hoverIdx.get() === index;
     return {
       transform: [{ scale: withSpring(hover ? 1.25 : focused ? 1.15 : 1, LIFT) }],
-      borderColor: hover ? colors.gold : 'transparent',
+      borderColor: hover ? colors.action : 'transparent',
     };
   });
-  const loadColor = node.load > 0.75 ? colors.gold : node.load > 0.45 ? colors.accent : colors.success;
+  const loadColor = node.load > 0.75 ? colors.warning : node.load > 0.45 ? colors.silk : colors.success;
 
   return (
     <Pressable
@@ -91,6 +92,6 @@ const styles = StyleSheet.create({
     borderColor: colors.background,
   },
   name: { color: colors.text, fontSize: 10.5, fontWeight: '600', marginTop: 2 },
-  load: { width: 30, height: 3, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.1)', marginTop: 3, overflow: 'hidden' },
+  load: { width: 30, height: 3, borderRadius: 2, backgroundColor: colors.border, marginTop: 3, overflow: 'hidden' },
   loadFill: { height: '100%' },
 });

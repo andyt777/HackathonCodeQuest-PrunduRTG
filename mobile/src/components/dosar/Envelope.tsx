@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient as SvgGradient, Polygon, Stop } from 'react-native-svg';
 
+import { Text } from '@/components/ui/Text';
 import type { FolderTask } from '@/api/types';
 import { Spider } from '@/components/mascot/Spider';
 import { colors } from '@/theme';
@@ -53,7 +54,7 @@ export function Envelope({ open, hot, seal, fly, bump, letter }: Props) {
     };
   });
   const glowStyle = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(hot.get(), [0, 1], ['rgba(79,195,247,0)', 'rgba(79,195,247,0.9)']),
+    borderColor: interpolateColor(hot.get(), [0, 1], ['rgba(62,230,201,0)', 'rgba(62,230,201,0.9)']),
   }));
   // The flap swings from pointing up (open, behind the slips) to down (sealed, in front).
   const flapBackStyle = useAnimatedStyle(() => ({
@@ -128,7 +129,7 @@ function Flap() {
 
 const styles = StyleSheet.create({
   root: { width: ENV_W, height: ENV_H },
-  back: { ...StyleSheet.absoluteFill, borderRadius: 12, backgroundColor: '#AEB9CC' },
+  back: { ...StyleSheet.absoluteFill, borderRadius: 12, backgroundColor: '#B7C0D0' },
   glow: { ...StyleSheet.absoluteFill, borderRadius: 12, borderWidth: 3 },
   flap: { position: 'absolute', left: 0, top: 0, width: ENV_W, height: FLAP_H, transformOrigin: ['50%', 0, 0] },
   slips: { position: 'absolute', left: 22, right: 22, top: 0, height: 0 },
@@ -145,7 +146,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   slipDot: { width: 6, height: 6, borderRadius: 3, marginTop: 4 },
-  slipText: { flex: 1, color: '#1D2B47', fontSize: 11, fontWeight: '600' },
+  slipText: { flex: 1, color: colors.paperInk, fontSize: 11, fontWeight: '600' },
   front: {
     ...StyleSheet.absoluteFill,
     borderRadius: 12,
@@ -154,7 +155,7 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     paddingBottom: 14,
   },
-  count: { color: '#4A5A78', fontSize: 12, fontWeight: '600' },
+  count: { color: colors.textFaint, fontSize: 12, fontWeight: '600' },
   seal: {
     position: 'absolute',
     left: ENV_W / 2 - 22,

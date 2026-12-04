@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
+import { Text } from '@/components/ui/Text';
 import type { TaskSummary } from '@/api/types';
 import {
   classificationLabel,
@@ -45,7 +46,7 @@ export function TaskCard({ task, onPress }: Props) {
       </Text>
 
       <View style={styles.metaRow}>
-        <Meta icon="time-outline" text={deadline.text} color={overdue ? colors.gold : colors.textMuted} />
+        <Meta icon="time-outline" text={deadline.text} color={overdue ? colors.warning : colors.textMuted} />
         <Meta icon="flag-outline" text={priorityLabel[task.priority]} />
         <Meta icon="shield-outline" text={classificationLabel[task.classification]} />
       </View>
@@ -63,7 +64,7 @@ export function TaskCard({ task, onPress }: Props) {
 
       <View style={styles.footer}>
         <LockBadge circleSize={task.circleSize} />
-        <Text style={[styles.delegations, limitReached && { color: colors.gold }]}>
+        <Text style={[styles.delegations, limitReached && { color: colors.warning }]}>
           {task.delegationCount}/{task.delegationLimit} delegări
         </Text>
         {task.isSynthetic && <Text style={styles.synthetic}>SINTETIC</Text>}
@@ -91,12 +92,13 @@ function Meta({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
+    backgroundColor: colors.surface,
     borderRadius: radius.card,
     padding: spacing.lg,
     gap: spacing.md,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     borderColor: colors.border,
+    borderTopColor: colors.edge,
   },
   pressed: { opacity: 0.85 },
   chainRow: {
@@ -110,12 +112,12 @@ const styles = StyleSheet.create({
   },
   status: { borderWidth: 1, borderRadius: 999, paddingHorizontal: spacing.sm, paddingVertical: 2 },
   statusText: { fontSize: typography.label, fontWeight: '700' },
-  title: { color: colors.text, fontSize: typography.subtitle, fontWeight: '700', lineHeight: 21 },
+  title: { color: colors.text, fontSize: 17, fontWeight: '700', lineHeight: 22, letterSpacing: -0.3 },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { fontSize: typography.bodySmall },
   progressRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  progressTrack: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border, overflow: 'hidden' },
+  progressTrack: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.surfaceHigh, overflow: 'hidden' },
   progressFill: { height: '100%', backgroundColor: colors.success },
   progressText: { color: colors.textMuted, fontSize: typography.label },
   footer: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },

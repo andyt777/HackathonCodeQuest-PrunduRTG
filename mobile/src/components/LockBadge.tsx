@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
+import { Text } from '@/components/ui/Text';
 import { colors, spacing, typography } from '@/theme';
 
 type Props = {
@@ -30,7 +31,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(79,195,247,0.12)',
+    backgroundColor: colors.accentSoft,
   },
   text: { color: colors.accent, fontSize: typography.label, fontWeight: '600' },
 });

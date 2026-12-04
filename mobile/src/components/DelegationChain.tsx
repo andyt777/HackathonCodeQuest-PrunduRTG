@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Fragment } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, { ZoomIn } from 'react-native-reanimated';
 
+import { Text } from '@/components/ui/Text';
 import type { ChainNode } from '@/api/types';
 import { colors, spacing, typography } from '@/theme';
 
@@ -37,7 +38,7 @@ export function chainSentence(levels: ChainNode[][]): string {
 function ringFor(node: ChainNode) {
   switch (node.status) {
     case 'creator':
-      return { ringColor: colors.gold };
+      return { ringColor: colors.silk };
     case 'accepted':
       return { ringColor: colors.accent };
     case 'pending':

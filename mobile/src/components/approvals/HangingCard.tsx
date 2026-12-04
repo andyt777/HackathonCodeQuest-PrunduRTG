@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useImperativeHandle, useState, type ReactNode, type Ref } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import {
   GestureDetector,
   useCompetingGestures,
@@ -26,6 +26,7 @@ import Animated, {
 import Svg, { Polyline } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Text } from '@/components/ui/Text';
 import type { DispatchProposal } from '@/api/types';
 import { colors } from '@/theme';
 
@@ -239,7 +240,7 @@ export function HangingCard({ proposal, intro, trayOffset, onApproved, onRejecte
             </Animated.View>
             <Animated.View style={[styles.faceAbs, styles.goldFace, goldStyle]} pointerEvents="none">
               <LinearGradient
-                colors={['#F6E3A6', colors.gold, '#B98D3A', '#E9CF86']}
+                colors={['#F6E7B8', colors.gold, '#B8913E', '#EED79A']}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
                 style={StyleSheet.absoluteFill}
@@ -370,13 +371,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     borderWidth: 3,
-    borderColor: '#3A2800',
+    borderColor: colors.ink,
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 6,
   },
-  stampText: { color: '#3A2800', fontSize: 24, fontWeight: '800', letterSpacing: 2 },
-  goldName: { color: '#3A2800', fontSize: 14, fontWeight: '600', marginTop: 14 },
+  stampText: { color: colors.ink, fontSize: 24, fontWeight: '800', letterSpacing: 2 },
+  goldName: { color: colors.ink, fontSize: 14, fontWeight: '600', marginTop: 14 },
   crack: { position: 'absolute', top: 0, bottom: 0, left: CARD_W / 2 - 12, width: 24 },
   dim: { backgroundColor: colors.background, borderRadius: CARD_RADIUS },
   half: { position: 'absolute', top: 0, width: CARD_W / 2, height: CARD_H, overflow: 'hidden' },

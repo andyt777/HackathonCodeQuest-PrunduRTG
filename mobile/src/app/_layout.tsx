@@ -1,10 +1,22 @@
+import {
+  Manrope_400Regular,
+  Manrope_500Medium,
+  Manrope_600SemiBold,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+  useFonts,
+} from '@expo-google-fonts/manrope';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DarkTheme, Stack, ThemeProvider } from 'expo-router';
+import { DarkTheme, SplashScreen, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { useSession } from '@/store/session';
 import { colors } from '@/theme';
+
+// Keep the splash up until Manrope is loaded, so text never flashes in the system font.
+SplashScreen.preventAutoHideAsync();
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: 1, staleTime: 30_000 } },
@@ -15,7 +27,7 @@ const navigationTheme = {
   colors: {
     ...DarkTheme.colors,
     background: colors.background,
-    card: colors.card,
+    card: colors.surface,
     text: colors.text,
     primary: colors.accent,
     border: colors.border,
@@ -26,6 +38,20 @@ const navigationTheme = {
 /** Root navigator: (auth) routes when signed out, (app) routes when signed in. */
 export default function RootLayout() {
   const isAuthenticated = useSession((s) => s.isAuthenticated);
+  const [fontsLoaded, fontError] = useFonts({
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+  });
+  const ready = fontsLoaded || !!fontError;
+
+  useEffect(() => {
+    if (ready) SplashScreen.hideAsync();
+  }, [ready]);
+
+  if (!ready) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

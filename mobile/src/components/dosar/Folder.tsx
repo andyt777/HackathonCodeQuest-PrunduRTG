@@ -1,5 +1,5 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -8,6 +8,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated';
 
+import { Text } from '@/components/ui/Text';
 import { colors } from '@/theme';
 
 export const FOLDER_W = 250;
@@ -79,14 +80,14 @@ export function Folder({ open, clock, bump, label, sublabel, onPress, disabled }
       onPressOut={() => press.set(withSpring(0, PRESS))}>
       <Animated.View style={[styles.root, rootStyle]}>
         <View style={styles.tab} />
-        <LinearGradient colors={['#2E426B', '#1C2946']} style={styles.back} />
+        <LinearGradient colors={['#222C40', '#141A27']} style={styles.back} />
         <Animated.View style={[styles.paper, styles.paperBack, paperBack]} />
         <Animated.View style={[styles.paper, paperFront]}>
           <LinearGradient colors={['#F4F7FB', '#C9D3E3']} style={StyleSheet.absoluteFill} />
         </Animated.View>
         <Animated.View style={[styles.front, flapStyle]}>
           <LinearGradient
-            colors={['#41598A', '#2B3D63']}
+            colors={['#2D3952', '#1C2436']}
             style={[StyleSheet.absoluteFill, { borderRadius: 20 }]}
           />
           <View style={styles.label}>
@@ -109,7 +110,7 @@ const styles = StyleSheet.create({
     height: 40,
     borderTopLeftRadius: 15,
     borderTopRightRadius: 15,
-    backgroundColor: '#2E426B',
+    backgroundColor: '#222C40',
   },
   back: { position: 'absolute', left: 0, right: 0, top: 16, bottom: 0, borderRadius: 18 },
   paper: {
@@ -131,7 +132,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     transformOrigin: ['50%', '100%', 0],
     borderTopWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.edge,
   },
   label: { position: 'absolute', left: 24, bottom: 20 },
   labelText: { color: colors.text, fontSize: 16, fontWeight: '600' },
