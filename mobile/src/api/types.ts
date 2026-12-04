@@ -68,3 +68,44 @@ export type TaskSummary = {
   source: TaskSource;
   isSynthetic: boolean;
 };
+
+/** Weights of the Dispatcher score (spec §7), shown in the UI. */
+export type DispatchWeights = { skills: number; load: number; approval: number; hasKey: number };
+
+/** One eligible candidate from `GET /tasks/{id}/delegation-candidates`. */
+export type DispatchCandidate = {
+  user: UserSummary;
+  /** 0..1, deterministic: same data → same score. */
+  score: number;
+  skillMatch: number;
+  /** Normalised load, 0 = free, 1 = most loaded in the team. */
+  load: number;
+  activeTasks: number;
+  approvalRate: number;
+  alreadyHasKey: boolean;
+  /** How much the circle of key holders grows if this person gets the task. */
+  circleDelta: 0 | 1;
+  /** e.g. ["Contracte 2", "Litigii 1"] */
+  skills: string[];
+  /** Romanian explanation, e.g. "Mihai: Contracte nivel 2, are deja cheia (cerc +0), 4 taskuri active". */
+  explanation: string;
+};
+
+/** Filtered out before scoring, with the reason shown greyed out in the UI. */
+export type IneligibleCandidate = { user: UserSummary; reason: string };
+
+export type ProposalStatus = 'pending' | 'approved' | 'rejected';
+
+/** A Dispatcher recommendation waiting for the leader's decision (Aprobări). */
+export type DispatchProposal = {
+  id: string;
+  task: Pick<
+    TaskSummary,
+    'id' | 'title' | 'priority' | 'classification' | 'deadline' | 'delegationCount' | 'delegationLimit'
+  > & { category: string; estimateHours: number };
+  best: DispatchCandidate;
+  alternatives: DispatchCandidate[];
+  ineligible: IneligibleCandidate[];
+  weights: DispatchWeights;
+  status: ProposalStatus;
+};
