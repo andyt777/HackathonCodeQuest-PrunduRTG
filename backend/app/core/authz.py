@@ -44,6 +44,11 @@ def _owns(u: Subject, r: Resource | None) -> bool:
     return r is not None and r.owner_id is not None and r.owner_id == u.id
 
 
+def _attr(r: Resource | None, name: str) -> bool:
+    """A boolean fact about the resource, computed by the caller from the database."""
+    return r is not None and r.attrs.get(name) is True
+
+
 Rule = Callable[[Subject, Resource | None], bool]
 
 POLICIES: dict[str, Rule] = {
@@ -55,16 +60,44 @@ POLICIES: dict[str, Rule] = {
     # Devices: everyone sees their own; managers see all.
     "device.list_own": lambda u, r: _is_human(u),
     "device.list_all": lambda u, r: _is_manager(u),
-    # Revocation: managers any device, users their own device.
-    # Leaders revoking devices of their group members is added with groups (E3).
-    "device.revoke": lambda u, r: _is_manager(u) or (_is_human(u) and _owns(u, r)),
+    # Revocation: managers any device, leaders the devices of their group members, users their own.
+    "device.revoke": lambda u, r: _is_manager(u)
+    or (_is_human(u) and _owns(u, r))
+    or (_is_human(u) and u.role == "leader" and _attr(r, "leads_owner")),
     # Verifying the audit chain exposes metadata of all users: managers only.
     "audit.verify": lambda u, r: _is_manager(u),
-    # Tasks: managers and leaders create (spec §6). Reading requires holding the task key:
-    # being in the circle is the access rule, enforced here AND cryptographically.
-    "task.create": lambda u, r: _is_human(u) and u.role in ("manager", "leader"),
-    "task.read": lambda u, r: r is not None and r.attrs.get("has_key") is True,
+    # Directory of colleagues (names/roles) for picking members and assignees.
+    "user.directory": lambda u, r: _is_human(u),
+    # Groups (spec §6): the manager creates groups and appoints leaders; leaders manage members.
+    "group.create": lambda u, r: _is_manager(u),
+    "group.list_all": lambda u, r: _is_manager(u),
+    "group.manage_members": lambda u, r: _is_manager(u)
+    or (_is_human(u) and r is not None and r.attrs.get("leader_id") == u.id),
+    # Tasks. Managers create tasks for any group, leaders only for their own group.
+    "task.create": lambda u, r: _is_manager(u)
+    or (_is_human(u) and u.role == "leader" and (r is None or r.attrs.get("group_leader_id") in (None, u.id))),
+    # Reading requires holding the task key: being in the circle is the access rule,
+    # enforced here AND cryptographically.
+    "task.read": lambda u, r: _attr(r, "has_key"),
+    # Only the leader of the task's group splits it into subtasks (spec §7).
+    "task.create_subtask": lambda u, r: _is_human(u) and _attr(r, "has_key") and _attr(r, "is_group_leader"),
+    # The executor moves their own work forward.
+    "task.accept": lambda u, r: _attr(r, "has_key") and _attr(r, "is_assignee"),
+    "task.refuse": lambda u, r: _attr(r, "has_key") and _attr(r, "is_assignee"),
+    "task.start": lambda u, r: _attr(r, "has_key") and _attr(r, "is_assignee"),
+    "task.submit": lambda u, r: _attr(r, "has_key") and _attr(r, "is_assignee"),
+    # Review: whoever assigned the task or the group leader – never the executor themself
+    # (separation of duties). Agents can never approve (spec §6).
+    "task.approve": lambda u, r: _is_human(u) and _attr(r, "has_key") and _can_review(r),
+    "task.reject": lambda u, r: _is_human(u) and _attr(r, "has_key") and _can_review(r),
+    "task.cancel": lambda u, r: _is_human(u) and (_attr(r, "is_creator") or _is_manager(u)),
 }
+
+
+def _can_review(r: Resource | None) -> bool:
+    # Exception to separation of duties: work you assigned to yourself (nobody else involved).
+    not_own_work = not _attr(r, "is_assignee") or _attr(r, "is_self_assigned")
+    return (_attr(r, "is_assigner") or _attr(r, "is_group_leader")) and not_own_work
 
 
 def authorize(user: Subject, action: str, resource: Resource | None = None) -> Decision:

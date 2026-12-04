@@ -122,6 +122,20 @@ export function uuidv4(): string {
 export type Classification = 'nesecret' | 'confidential' | 'secret';
 export type Priority = 'scazuta' | 'normala' | 'ridicata' | 'urgenta';
 
+/** Public keys of someone the task key is wrapped for. */
+export type Recipient = { userId: string; ecdhPublic: Uint8Array; mlkemPublic: Uint8Array };
+
+export type PublicKeysDto = { user_id: string; name: string; ecdh: string | null; mlkem: string | null; sign: string | null };
+
+export function recipientFromDto(dto: PublicKeysDto): Recipient {
+  if (!dto.ecdh || !dto.mlkem) throw new Error(`${dto.name} nu are încă chei de criptare.`);
+  return { userId: dto.user_id, ecdhPublic: fromBase64(dto.ecdh), mlkemPublic: fromBase64(dto.mlkem) };
+}
+
+export function selfRecipient(identity: Identity, userId: string): Recipient {
+  return { userId, ecdhPublic: identity.ecdhPublic, mlkemPublic: identity.mlkemPublic };
+}
+
 export type NewTaskInput = {
   title: string;
   description: string;
@@ -130,14 +144,29 @@ export type NewTaskInput = {
   deadline?: string | null;
 };
 
-/** Encrypts a new task on the phone and wraps its key for the creator. */
-export function encryptNewTask(identity: Identity, userId: string, input: NewTaskInput) {
+function envelopeDto(taskKey: Uint8Array, r: Recipient, taskId: string, keyVersion: number) {
+  const env = wrapTaskKey(taskKey, r, { taskId, userId: r.userId, keyVersion });
+  return {
+    user_id: r.userId,
+    key_version: keyVersion,
+    ephemeral_pub: toBase64(env.ephemeralPub),
+    mlkem_ciphertext: toBase64(env.mlkemCiphertext),
+    nonce: toBase64(env.nonce),
+    ciphertext: toBase64(env.ciphertext),
+  };
+}
+
+/**
+ * Encrypts a new task (or subtask) on the phone with a fresh task key and wraps that key
+ * for exactly the given recipients – the initial "circle of those who know".
+ */
+export function encryptNewTask(creatorId: string, recipients: Recipient[], input: NewTaskInput) {
   const id = uuidv4();
   const keyVersion = 1;
   const taskKey = newTaskKey();
-  const aad = { taskId: id, keyVersion, classification: input.classification, creatorId: userId };
+  const aad = { taskId: id, keyVersion, classification: input.classification, creatorId };
   try {
-    const env = wrapTaskKey(taskKey, identity, { taskId: id, userId, keyVersion });
+    const unique = [...new Map(recipients.map((r) => [r.userId, r])).values()];
     return {
       id,
       classification: input.classification,
@@ -145,16 +174,7 @@ export function encryptNewTask(identity: Identity, userId: string, input: NewTas
       deadline: input.deadline ?? null,
       title: toBase64(sealText(taskKey, input.title, taskFieldAad(aad, 'title'))),
       description: toBase64(sealText(taskKey, input.description, taskFieldAad(aad, 'description'))),
-      envelopes: [
-        {
-          user_id: userId,
-          key_version: keyVersion,
-          ephemeral_pub: toBase64(env.ephemeralPub),
-          mlkem_ciphertext: toBase64(env.mlkemCiphertext),
-          nonce: toBase64(env.nonce),
-          ciphertext: toBase64(env.ciphertext),
-        },
-      ],
+      envelopes: unique.map((r) => envelopeDto(taskKey, r, id, keyVersion)),
     };
   } finally {
     wipe(taskKey);
@@ -170,9 +190,31 @@ export type EnvelopeDto = {
   ciphertext: string;
 };
 
+export type AssignmentDto = {
+  id: string;
+  assignee_id: string;
+  assignee_name: string;
+  assignee_type: string;
+  group_id: string | null;
+  delegated_by: string;
+  status: 'pending' | 'accepted' | 'refused' | 'withdrawn';
+  created_at: string;
+  refusal_reason: string | null;
+};
+
+export type SubtaskSummaryDto = {
+  id: string;
+  status: string;
+  classification: Classification;
+  deadline: string | null;
+  assignee_name: string | null;
+  i_have_key: boolean;
+};
+
 export type TaskDto = {
   id: string;
   parent_id: string | null;
+  group_id: string | null;
   creator_id: string;
   status: string;
   priority: Priority;
@@ -181,19 +223,37 @@ export type TaskDto = {
   delegation_count: number;
   key_version: number;
   created_at: string;
+  accepted_at: string | null;
+  completed_at: string | null;
   title: string;
   description: string;
   result: string | null;
   my_envelope: EnvelopeDto | null;
+  assignments: AssignmentDto[];
+  progress: { done: number; total: number };
+  allowed_actions: string[];
+  subtasks: SubtaskSummaryDto[] | null;
 };
 
-export type DecryptedTask = TaskDto & { plainTitle: string; plainDescription: string };
+export type DecryptedTask = TaskDto & {
+  plainTitle: string;
+  plainDescription: string;
+  plainResult: string | null;
+  /** assignment id -> decrypted refusal reason */
+  plainRefusals: Record<string, string>;
+};
 
-/** Unwraps the caller's envelope and decrypts the task content – in memory only. */
-export function decryptTask(task: TaskDto, identity: Identity, userId: string): DecryptedTask {
+type NoteField = 'title' | 'description' | 'result' | 'refusal_reason';
+
+function aadFor(task: TaskDto, keyVersion: number) {
+  return { taskId: task.id, keyVersion, classification: task.classification, creatorId: task.creator_id };
+}
+
+/** Recovers the task key from the caller's own envelope. The caller must wipe it after use. */
+export function unwrapMyTaskKey(task: TaskDto, identity: Identity, userId: string): Uint8Array {
   const env = task.my_envelope;
   if (!env) throw new Error('Nu ai cheia acestui task.');
-  const taskKey = unwrapTaskKey(
+  return unwrapTaskKey(
     {
       ephemeralPub: fromBase64(env.ephemeral_pub),
       mlkemCiphertext: fromBase64(env.mlkem_ciphertext),
@@ -203,17 +263,40 @@ export function decryptTask(task: TaskDto, identity: Identity, userId: string): 
     identity,
     { taskId: task.id, userId, keyVersion: env.key_version },
   );
-  const aad = {
-    taskId: task.id,
-    keyVersion: env.key_version,
-    classification: task.classification,
-    creatorId: task.creator_id,
-  };
+}
+
+/** Encrypts a note attached to a task (result, refusal reason) with that task's key. */
+export function encryptTaskNote(task: TaskDto, identity: Identity, userId: string, field: NoteField, text: string): string {
+  const taskKey = unwrapMyTaskKey(task, identity, userId);
   try {
+    return toBase64(sealText(taskKey, text, taskFieldAad(aadFor(task, task.key_version), field)));
+  } finally {
+    wipe(taskKey);
+  }
+}
+
+/** Unwraps the caller's envelope and decrypts the task content – in memory only. */
+export function decryptTask(task: TaskDto, identity: Identity, userId: string): DecryptedTask {
+  const taskKey = unwrapMyTaskKey(task, identity, userId);
+  const aad = aadFor(task, task.my_envelope!.key_version);
+  const open = (field: NoteField, sealed: string) => openText(taskKey, fromBase64(sealed), taskFieldAad(aad, field));
+  try {
+    const plainRefusals: Record<string, string> = {};
+    for (const a of task.assignments ?? []) {
+      if (a.refusal_reason) {
+        try {
+          plainRefusals[a.id] = open('refusal_reason', a.refusal_reason);
+        } catch {
+          plainRefusals[a.id] = '(motiv indescifrabil)';
+        }
+      }
+    }
     return {
       ...task,
-      plainTitle: openText(taskKey, fromBase64(task.title), taskFieldAad(aad, 'title')),
-      plainDescription: openText(taskKey, fromBase64(task.description), taskFieldAad(aad, 'description')),
+      plainTitle: open('title', task.title),
+      plainDescription: open('description', task.description),
+      plainResult: task.result ? open('result', task.result) : null,
+      plainRefusals,
     };
   } finally {
     wipe(taskKey);

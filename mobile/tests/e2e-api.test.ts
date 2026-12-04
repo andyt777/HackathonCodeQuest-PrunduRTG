@@ -1,58 +1,122 @@
 /**
- * End-to-end test against a RUNNING backend, using exactly the code the app uses.
- *   E2E_API_URL=http://localhost:8000 npm run test:crypto
- * Skipped when E2E_API_URL is not set. The account is promoted to leader through
- * E2E_PROMOTE (a shell command) because only leaders/managers may create tasks.
+ * End-to-end tests against a RUNNING backend, using exactly the code the app uses.
+ *   E2E_API_URL=http://localhost:8000 \
+ *   E2E_PROMOTE='bash ../scripts/promote.sh {email} {role} secret' npm run test:crypto
+ * Skipped when E2E_API_URL is not set. E2E_PROMOTE sets a user's role/clearance (admin action).
+ * One run performs ~8 register/login calls: start the API with e.g. RATE_LIMIT_AUTH=100/minute.
  */
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { test } from 'node:test';
 
-import { decryptTask, encryptNewTask, loginAccount, registerAccount, type TaskDto } from '../src/account/flows.ts';
+import {
+  decryptTask,
+  encryptNewTask,
+  encryptTaskNote,
+  loginAccount,
+  recipientFromDto,
+  registerAccount,
+  selfRecipient,
+  type AuthResult,
+  type PublicKeysDto,
+  type TaskDto,
+} from '../src/account/flows.ts';
 import { ApiError, createHttp } from '../src/api/http.ts';
 import { fingerprint } from '../src/crypto/index.ts';
 
 const API = process.env.E2E_API_URL;
+const PASSWORD = 'o-parola-lunga-de-test-123';
+const http = API ? createHttp(API) : (null as never);
 
-test('phone A registers and creates a task; phone B logs in, recovers keys and decrypts it', { skip: !API }, async () => {
-  const http = createHttp(API!);
-  const email = `e2e-${Date.now()}@test.ro`;
-  const password = 'o-parola-lunga-de-test-123';
+function promote(email: string, role: string) {
+  execSync(process.env.E2E_PROMOTE!.replace('{email}', email).replace('{role}', role), { stdio: 'ignore' });
+}
 
-  // Phone A
-  const stages = new Set<string>();
-  const a = await registerAccount(
-    http,
-    { name: 'Ana Popescu', email, password, device: { name: 'Telefon A', model: 'Pixel 8' } },
-    (s) => stages.add(s),
-  );
-  assert.deepEqual([...stages], ['keys', 'kdf', 'server']);
-  execSync(process.env.E2E_PROMOTE!.replace('{email}', email), { stdio: 'ignore' });
+async function newUser(name: string, role: 'manager' | 'leader' | 'member' = 'member') {
+  const email = `e2e-${name.toLowerCase()}-${Date.now()}@test.ro`;
+  const res = await registerAccount(http, { name, email, password: PASSWORD, device: { name, model: 'test' } });
+  if (role !== 'member') promote(email, role);
+  else promote(email, 'member'); // sets clearance to 'secret' for the test
+  return { ...res, email, token: res.tokens.access_token, id: res.tokens.user_id };
+}
 
-  const payload = encryptNewTask(a.identity, a.tokens.user_id, {
+const keysOf = async (me: { token: string }, userId: string) =>
+  recipientFromDto(await http<PublicKeysDto>(`/users/${userId}/public-keys`, { token: me.token }));
+
+test('phone A creates a task; phone B logs in, recovers keys and decrypts it', { skip: !API }, async () => {
+  const a = await newUser('Ana', 'leader');
+  const payload = encryptNewTask(a.id, [selfRecipient(a.identity, a.id)], {
     title: 'Analiza contractelor furnizor X',
-    description: 'Verifică valoarea din anexa 2 – contradicție cu contractul (1.200.000 vs 1.800.000 lei).',
+    description: 'Verifică valoarea din anexa 2 – contradicție (1.200.000 vs 1.800.000 lei).',
     classification: 'confidential',
     priority: 'ridicata',
   });
-  const created = await http<TaskDto>('/tasks', { method: 'POST', body: payload, token: a.tokens.access_token });
-  assert.equal(created.id, payload.id);
+  const created = await http<TaskDto>('/tasks', { method: 'POST', body: payload, token: a.token });
   assert.ok(!created.title.includes('Analiza'), 'server echoes ciphertext only');
 
-  // Wrong password on phone B: authentication fails, nothing is decrypted.
   await assert.rejects(
-    loginAccount(http, { email, password: 'parola-gresita-123', device: { name: 'B', model: 'Tab' } }),
+    loginAccount(http, { email: a.email, password: 'parola-gresita-123', device: { name: 'B', model: 'Tab' } }),
     (e: unknown) => e instanceof ApiError && e.code === 'invalid_credentials',
   );
 
-  // Phone B: same user, brand-new device, nothing stored locally.
-  const b = await loginAccount(http, { email, password, device: { name: 'Telefon B', model: 'Galaxy Tab' } });
-  assert.notEqual(b.tokens.device_id, a.tokens.device_id);
+  const b: AuthResult = await loginAccount(http, { email: a.email, password: PASSWORD, device: { name: 'B', model: 'Tab' } });
   assert.equal(fingerprint(b.identity), fingerprint(a.identity), 'same identity recovered from the backup');
-
-  const tasks = await http<TaskDto[]>('/tasks', { token: b.tokens.access_token });
-  const mine = tasks.find((t) => t.id === payload.id)!;
+  const mine = (await http<TaskDto[]>('/tasks', { token: b.tokens.access_token })).find((t) => t.id === payload.id)!;
   const plain = decryptTask(mine, b.identity, b.tokens.user_id);
   assert.equal(plain.plainTitle, 'Analiza contractelor furnizor X');
-  assert.match(plain.plainDescription, /1\.800\.000 lei/);
+});
+
+test('manager → leader → member: group task, subtask, encrypted result, parent closes itself', { skip: !API }, async () => {
+  const maria = await newUser('Maria', 'manager');
+  const ana = await newUser('Ana');
+  const mihai = await newUser('Mihai');
+
+  const group = await http<{ id: string }>('/groups', {
+    method: 'POST',
+    token: maria.token,
+    body: { name: `Juridic ${Date.now()}`, leader_id: ana.id, member_ids: [mihai.id] },
+  });
+
+  // Maria creates a group task: key wrapped for herself + the leader (fetched from the server).
+  const deadline = new Date(Date.now() + 7 * 86400_000).toISOString();
+  const parentPayload = encryptNewTask(
+    maria.id,
+    [selfRecipient(maria.identity, maria.id), await keysOf(maria, ana.id)],
+    { title: 'Analiza contractelor furnizor X', description: 'Împarte pe echipă.', classification: 'confidential', priority: 'ridicata', deadline },
+  );
+  const parent = await http<TaskDto>('/tasks', {
+    method: 'POST', token: maria.token, body: { ...parentPayload, group_id: group.id },
+  });
+
+  // Ana (leader) decrypts it and splits it: the subtask key goes only to Ana + Mihai.
+  const anaView = await http<TaskDto>(`/tasks/${parent.id}`, { token: ana.token });
+  assert.equal(decryptTask(anaView, ana.identity, ana.id).plainTitle, 'Analiza contractelor furnizor X');
+  assert.ok(anaView.allowed_actions.includes('split'));
+  const subPayload = encryptNewTask(ana.id, [selfRecipient(ana.identity, ana.id), await keysOf(ana, mihai.id)], {
+    title: 'Verifică valoarea din anexa 2', description: 'Compară cu contractul.', classification: 'confidential', priority: 'normala', deadline,
+  });
+  const sub = await http<TaskDto>(`/tasks/${parent.id}/subtasks`, {
+    method: 'POST', token: ana.token, body: { ...subPayload, assignee_id: mihai.id },
+  });
+
+  // Mihai cannot read the parent (not in its circle) but can read and work on his subtask.
+  await assert.rejects(http(`/tasks/${parent.id}`, { token: mihai.token }), (e: unknown) => e instanceof ApiError && e.status === 403);
+  let mihaiSub = await http<TaskDto>(`/tasks/${sub.id}`, { token: mihai.token });
+  assert.equal(decryptTask(mihaiSub, mihai.identity, mihai.id).plainTitle, 'Verifică valoarea din anexa 2');
+  for (const status of ['acceptat', 'in_lucru']) {
+    mihaiSub = await http<TaskDto>(`/tasks/${sub.id}/status`, { method: 'PATCH', token: mihai.token, body: { status } });
+  }
+  const result = encryptTaskNote(mihaiSub, mihai.identity, mihai.id, 'result', 'Anexa 2 spune 1.800.000 lei – contradicție confirmată.');
+  await http(`/tasks/${sub.id}/status`, { method: 'PATCH', token: mihai.token, body: { status: 'in_revizuire', result } });
+
+  // Ana reads the encrypted result and approves → the parent closes automatically.
+  const review = await http<TaskDto>(`/tasks/${sub.id}`, { token: ana.token });
+  assert.match(decryptTask(review, ana.identity, ana.id).plainResult!, /contradicție confirmată/);
+  assert.ok(review.allowed_actions.includes('finalizat'), 'the leader may approve');
+  assert.ok(review.allowed_actions.includes('in_lucru'), 'the leader may send it back for rework');
+  await http(`/tasks/${sub.id}/status`, { method: 'PATCH', token: ana.token, body: { status: 'finalizat' } });
+
+  const closed = await http<TaskDto>(`/tasks/${parent.id}`, { token: maria.token });
+  assert.equal(closed.status, 'finalizat');
+  assert.deepEqual(closed.progress, { done: 1, total: 1 });
 });

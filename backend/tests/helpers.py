@@ -37,14 +37,41 @@ def auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-async def make_user(client: AsyncClient, role: str = "member") -> dict:
-    """Register a user through the API, then (if needed) set its role directly in the DB."""
+async def make_user(client: AsyncClient, role: str = "member", clearance: str | None = None) -> dict:
+    """Register a user through the API, then (if needed) set role/clearance directly in the DB."""
     payload = register_payload()
     resp = await client.post("/auth/register", json=payload)
     assert resp.status_code == 201, resp.text
     data = resp.json()
+    values: dict = {}
     if role != "member":
+        values["role"] = role
+    if clearance:
+        values["clearance"] = clearance
+    if values:
         async with SessionLocal() as s:
-            await s.execute(update(User).where(User.id == uuid.UUID(data["user_id"])).values(role=role))
+            await s.execute(update(User).where(User.id == uuid.UUID(data["user_id"])).values(**values))
             await s.commit()
     return {**data, "email": payload["email"], "auth_key": AUTH_KEY, "headers": auth(data["access_token"])}
+
+
+def envelope(user_id: str, key_version: int = 1) -> dict:
+    """A structurally valid key envelope (the server cannot – and does not – check the crypto)."""
+    return {
+        "user_id": user_id, "key_version": key_version, "ephemeral_pub": b64(65, b""),
+        "mlkem_ciphertext": b64(1088), "nonce": b64(12), "ciphertext": b64(48),
+    }
+
+
+def task_body(*recipients: str, **overrides) -> dict:
+    body = {
+        "id": str(uuid.uuid4()), "classification": "confidential", "priority": "normala",
+        "title": b64(12 + 30 + 16), "description": b64(12 + 200 + 16),
+        "envelopes": [envelope(r) for r in recipients],
+    }
+    body.update(overrides)
+    return body
+
+
+def encrypted_note() -> str:
+    return b64(12 + 20 + 16)

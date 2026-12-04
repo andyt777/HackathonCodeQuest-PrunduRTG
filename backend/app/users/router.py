@@ -4,6 +4,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.authz import Resource
@@ -41,6 +42,33 @@ class PublicKeysOut(BaseModel):
 class KeyBackupOut(BaseModel):
     ciphertext: str | None
     salt: str | None
+
+
+class DirectoryEntry(BaseModel):
+    id: uuid.UUID
+    name: str
+    type: str
+    role: str
+    clearance: str
+    status: str
+    email: str | None = None  # only shown to managers
+
+
+@router.get("", response_model=list[DirectoryEntry])
+async def directory(
+    principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
+) -> list[DirectoryEntry]:
+    """Company directory, used to pick group members and assignees."""
+    await require(session, principal, "user.directory")
+    show_email = principal.user.role == "manager"
+    users = (await session.scalars(select(User).where(User.status != "disabled").order_by(User.name))).all()
+    return [
+        DirectoryEntry(
+            id=u.id, name=u.name, type=u.type, role=u.role, clearance=u.clearance, status=u.status,
+            email=u.email if show_email else None,
+        )
+        for u in users
+    ]
 
 
 @router.get("/me", response_model=UserMe)

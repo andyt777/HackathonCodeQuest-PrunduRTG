@@ -54,8 +54,17 @@ Verificări: `npm run typecheck` · `npx expo lint` · `npm run test:crypto` (nu
 Test end-to-end contra API-ului pornit (telefonul B recuperează cheile și decriptează taskul creat pe telefonul A):
 ```bash
 cd mobile
-E2E_API_URL=http://localhost:8000 E2E_PROMOTE='bash ../scripts/promote.sh {email} leader secret' npm run test:crypto
+E2E_API_URL=http://localhost:8000 E2E_PROMOTE='bash ../scripts/promote.sh {email} {role} secret' npm run test:crypto
 ```
+(pornește API-ul cu `RATE_LIMIT_AUTH=100/minute` pentru acest test: face ~8 înregistrări/autentificări)
+
+### Ciclul de viață al unui task
+```
+nou ──accept──► acceptat ──start──► in_lucru ──trimite──► in_revizuire ──aprobă──► finalizat
+ │                                     ▲                       │
+ └─refuz (motiv criptat)─► refuzat     └──── trimite înapoi ───┘        (+ anulat, de creator/manager)
+```
+Executantul acceptă, lucrează și trimite; aprobă cine a atribuit taskul sau liderul grupului – niciodată executantul însuși. Când toate subtaskurile sunt finalizate, taskul principal se închide automat.
 
 ### Criptarea end-to-end, pe scurt
 | Ce | Cum |
@@ -80,11 +89,12 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 | # | Criteriu | Puncte | Fișiere | Stare |
 |---|---|---|---|---|
 | 1 | Server (API) + client mobil cu UI intuitiv | 5 | `backend/app/main.py`, `mobile/src/app/` | E0 schelet |
-| 2 | Endpoint-uri: înregistrare, autentificare, taskuri | 4 | `backend/app/auth/router.py`, `backend/app/users/router.py` | E1 ✔ (auth), E3 (taskuri) |
+| 2 | Endpoint-uri: înregistrare, autentificare, taskuri | 4 | `backend/app/auth/router.py`, `backend/app/users/router.py`, `backend/app/tasks/router.py`, `backend/app/groups/router.py` | E1 ✔, E3 ✔ |
 | 3 | Comunicare client–server securizată | 5 | `backend/app/core/security.py` (JWT), `core/rate_limit.py`, `core/security_headers.py` | E1 ✔, E7 (HTTPS/WSS) |
 | 4 | Autentificare / înregistrare | 5 | `backend/app/auth/service.py` (argon2id, refresh rotit), `core/deps.py`, `core/authz.py` | E1 ✔, E7 (biometrie) |
 | 5 | Confidențialitate, integritate, autenticitate, disponibilitate | 6 | `docker-compose.yml` (backup), `scripts/backup.sh`, `scripts/restore.sh` | E0 parțial, E7 |
-| 6 | Grupuri + creare task | 5 | – | E3 |
+| 6 | Grupuri + creare task (titlu, descriere, termen) | 5 | `backend/app/groups/`, `backend/app/tasks/service.py`, `mobile/src/app/(app)/(tabs)/team.tsx`, `mobile/src/app/(app)/task/new.tsx` | E3 ✔ |
+| bonus | Ierarhie lider/membri, subtaskuri, închiderea automată a părintelui | – | `backend/app/tasks/service.py` (`create_subtask`, `_maybe_close_parent`), `mobile/src/app/(app)/task/[id]/split.tsx` | E3 ✔ |
 | 7 | Delegare: max 3, nu către cine l-a primit deja | 5 | – | E4 |
 | 8 | Lanțul de delegare vizual | 10 | – | E6 |
 | 9 | Notificări la finalizare | 10 | – | E5 |

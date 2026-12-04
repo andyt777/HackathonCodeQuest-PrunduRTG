@@ -1,21 +1,35 @@
-"""Encrypted tasks – E2 scope: create, list and read (only by holders of a key envelope).
+"""Encrypted tasks: create, list (views), read, subtasks and status changes.
 
-Groups, states, subtasks (E3) and delegation (E4) build on these endpoints.
+The server never sees task content; it enforces the rules on clear-text metadata
+(who holds the key, who executes, status, deadline, classification).
 """
 
 import uuid
+from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.audit import service as audit
 from app.core.authz import Resource
 from app.core.db import get_session
 from app.core.deps import Principal, get_principal, require
-from app.core.errors import AppError, Conflict
-from app.tasks.models import CLASSIFICATION_RANK, Task, TaskKeyEnvelope
-from app.tasks.schemas import EnvelopeOut, TaskCreate, TaskOut, b64
+from app.groups.models import GroupMember
+from app.tasks import service
+from app.tasks.models import Task, TaskAssignment, TaskKeyEnvelope
+from app.tasks.schemas import (
+    AssignmentOut,
+    EnvelopeOut,
+    Progress,
+    StatusChange,
+    SubtaskCreate,
+    SubtaskSummary,
+    TaskCreate,
+    TaskOut,
+    View,
+    b64,
+)
+from app.users.models import User
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
@@ -27,105 +41,161 @@ def _envelope_out(e: TaskKeyEnvelope) -> EnvelopeOut:
     )
 
 
-def _task_out(t: Task, env: TaskKeyEnvelope | None) -> TaskOut:
+async def _assignments(session: AsyncSession, task_id: uuid.UUID) -> list[AssignmentOut]:
+    rows = (
+        await session.execute(
+            select(TaskAssignment, User)
+            .join(User, User.id == TaskAssignment.assignee_user_id)
+            .where(TaskAssignment.task_id == task_id)
+            .order_by(TaskAssignment.created_at)
+        )
+    ).all()
+    return [
+        AssignmentOut(
+            id=a.id, assignee_id=u.id, assignee_name=u.name, assignee_type=u.type, group_id=a.assignee_group_id,
+            delegated_by=a.delegated_by, status=a.status, created_at=a.created_at,
+            refusal_reason=b64(a.encrypted_refusal_reason),
+        )
+        for a, u in rows
+    ]
+
+
+async def _subtasks(session: AsyncSession, task_id: uuid.UUID, user_id: uuid.UUID) -> list[SubtaskSummary]:
+    children = (await session.scalars(select(Task).where(Task.parent_id == task_id).order_by(Task.created_at))).all()
+    out = []
+    for c in children:
+        assignee = await session.scalar(
+            select(User.name)
+            .join(TaskAssignment, TaskAssignment.assignee_user_id == User.id)
+            .where(TaskAssignment.task_id == c.id, TaskAssignment.status.in_(service.ACTIVE_ASSIGNMENT))
+            .limit(1)
+        )
+        has_key = await session.get(TaskKeyEnvelope, (c.id, user_id, c.key_version)) is not None
+        out.append(
+            SubtaskSummary(
+                id=c.id, status=c.status, classification=c.classification, deadline=c.deadline,
+                assignee_name=assignee, i_have_key=has_key,
+            )
+        )
+    return out
+
+
+async def _task_out(
+    session: AsyncSession, task: Task, principal: Principal, with_subtasks: bool = False
+) -> TaskOut:
+    env = await session.get(TaskKeyEnvelope, (task.id, principal.user.id, task.key_version))
+    done, total = await service.progress(session, task.id)
     return TaskOut(
-        id=t.id, parent_id=t.parent_id, creator_id=t.creator_id, status=t.status, priority=t.priority,
-        classification=t.classification, deadline=t.deadline, delegation_count=t.delegation_count,
-        key_version=t.key_version, created_at=t.created_at, title=b64(t.encrypted_title),
-        description=b64(t.encrypted_description), result=b64(t.encrypted_result),
+        id=task.id, parent_id=task.parent_id, group_id=task.group_id, creator_id=task.creator_id,
+        status=task.status, priority=task.priority, classification=task.classification, deadline=task.deadline,
+        delegation_count=task.delegation_count, key_version=task.key_version, created_at=task.created_at,
+        accepted_at=task.accepted_at, completed_at=task.completed_at, title=b64(task.encrypted_title),
+        description=b64(task.encrypted_description), result=b64(task.encrypted_result),
         my_envelope=_envelope_out(env) if env else None,
+        assignments=await _assignments(session, task.id),
+        progress=Progress(done=done, total=total),
+        allowed_actions=await service.allowed_actions(session, task, principal.user),
+        subtasks=await _subtasks(session, task.id, principal.user.id) if with_subtasks else None,
     )
 
 
-async def _my_envelope(session: AsyncSession, task: Task, user_id: uuid.UUID) -> TaskKeyEnvelope | None:
-    return await session.get(TaskKeyEnvelope, (task.id, user_id, task.key_version))
-
-
-async def _readable_task(
-    session: AsyncSession, principal: Principal, task_id: uuid.UUID
-) -> tuple[Task, TaskKeyEnvelope]:
-    """Returns the task and the caller's envelope, or 403. A missing task also yields 403,
+async def _readable_task(session: AsyncSession, principal: Principal, task_id: uuid.UUID) -> Task:
+    """The task if the caller holds its current key, else 403. A missing task also yields 403,
     so the response does not reveal whether a given task id exists."""
     task = await session.get(Task, task_id)
-    held = await _my_envelope(session, task, principal.user.id) if task else None
+    held = (
+        await session.get(TaskKeyEnvelope, (task.id, principal.user.id, task.key_version)) if task else None
+    )
     await require(session, principal, "task.read", Resource("task", task_id, attrs={"has_key": held is not None}))
-    assert task is not None and held is not None
-    return task, held
+    assert task is not None
+    return task
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
 async def create_task(
-    body: TaskCreate,
-    principal: Principal = Depends(get_principal),
-    session: AsyncSession = Depends(get_session),
+    body: TaskCreate, principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
 ) -> TaskOut:
-    """Content arrives already encrypted on the phone; the server cannot read it."""
-    user = principal.user
-    await require(session, principal, "task.create", Resource("task", body.id, attrs={"classification": body.classification}))
-
-    if CLASSIFICATION_RANK[body.classification] > CLASSIFICATION_RANK[user.clearance]:
-        raise AppError(403, "clearance_insufficient", "Nivelul de clasificare depășește clearance-ul tău.")
-    # E2: the creator wraps the key only for themself. Sharing with others is delegation (E4).
-    if {e.user_id for e in body.envelopes} != {user.id} or any(e.key_version != 1 for e in body.envelopes):
-        raise AppError(422, "invalid_envelopes", "La creare, cheia taskului se împachetează doar pentru creator (versiunea 1).")
-    if await session.get(Task, body.id) is not None:
-        raise Conflict("task_exists", "Există deja un task cu acest identificator.")
-
-    task = Task(
-        id=body.id, creator_id=user.id, classification=body.classification, priority=body.priority,
-        deadline=body.deadline, encrypted_title=body.title, encrypted_description=body.description,
-    )
-    session.add(task)
-    await session.flush()
-    env = body.envelopes[0]
-    envelope = TaskKeyEnvelope(
-        task_id=task.id, user_id=env.user_id, key_version=1, ephemeral_pub=env.ephemeral_pub,
-        mlkem_ciphertext=env.mlkem_ciphertext, nonce=env.nonce, ciphertext=env.ciphertext, created_by=user.id,
-    )
-    session.add(envelope)
-    await audit.record(
-        session, action="task.create", actor_id=user.id, device_id=principal.device.id,
-        resource_type="task", resource_id=task.id, payload={"classification": task.classification},
-    )
-    await session.commit()
-    return _task_out(task, envelope)
+    """Content arrives already encrypted on the phone. For a group task the key is wrapped for
+    the creator and the group leader (who receives the assignment)."""
+    task = await service.create_task(session, principal, body)
+    return await _task_out(session, task, principal)
 
 
 @router.get("", response_model=list[TaskOut])
 async def list_tasks(
-    principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
+    view: View = Query("all", description="all | mine | created | group | overdue"),
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
 ) -> list[TaskOut]:
-    """Tasks whose current key the caller holds (the caller's 'circle')."""
-    rows = (
-        await session.execute(
-            select(Task, TaskKeyEnvelope)
-            .join(
-                TaskKeyEnvelope,
-                (TaskKeyEnvelope.task_id == Task.id)
-                & (TaskKeyEnvelope.key_version == Task.key_version)
-                & (TaskKeyEnvelope.user_id == principal.user.id),
-            )
-            .order_by(Task.created_at.desc())
+    """Only tasks whose current key the caller holds (the caller's 'circle'), filtered by view."""
+    uid = principal.user.id
+    query = (
+        select(Task)
+        .join(
+            TaskKeyEnvelope,
+            (TaskKeyEnvelope.task_id == Task.id)
+            & (TaskKeyEnvelope.key_version == Task.key_version)
+            & (TaskKeyEnvelope.user_id == uid),
         )
-    ).all()
-    return [_task_out(t, e) for t, e in rows]
+        .order_by(Task.created_at.desc())
+    )
+    if view == "mine":
+        query = query.where(
+            Task.id.in_(
+                select(TaskAssignment.task_id).where(
+                    TaskAssignment.assignee_user_id == uid, TaskAssignment.status.in_(service.ACTIVE_ASSIGNMENT)
+                )
+            )
+        )
+    elif view == "created":
+        query = query.where(Task.creator_id == uid)
+    elif view == "group":
+        query = query.where(Task.group_id.in_(select(GroupMember.group_id).where(GroupMember.user_id == uid)))
+    elif view == "overdue":
+        query = query.where(Task.deadline < datetime.now(UTC), Task.status.not_in((*service.FINAL, "refuzat")))
+    tasks = (await session.scalars(query)).all()
+    return [await _task_out(session, t, principal) for t in tasks]
 
 
 @router.get("/{task_id}", response_model=TaskOut)
 async def get_task(
-    task_id: uuid.UUID,
-    principal: Principal = Depends(get_principal),
-    session: AsyncSession = Depends(get_session),
+    task_id: uuid.UUID, principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
 ) -> TaskOut:
-    task, env = await _readable_task(session, principal, task_id)
-    return _task_out(task, env)
+    task = await _readable_task(session, principal, task_id)
+    return await _task_out(session, task, principal, with_subtasks=True)
 
 
 @router.get("/{task_id}/envelopes/me", response_model=EnvelopeOut)
 async def my_envelope(
+    task_id: uuid.UUID, principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
+) -> EnvelopeOut:
+    task = await _readable_task(session, principal, task_id)
+    env = await session.get(TaskKeyEnvelope, (task.id, principal.user.id, task.key_version))
+    assert env is not None
+    return _envelope_out(env)
+
+
+@router.post("/{task_id}/subtasks", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
+async def create_subtask(
     task_id: uuid.UUID,
+    body: SubtaskCreate,
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
-) -> EnvelopeOut:
-    task, env = await _readable_task(session, principal, task_id)
-    return _envelope_out(env)
+) -> TaskOut:
+    """The group leader splits a task. Each subtask has its own key, wrapped for the leader
+    and the assignee only – the circle does not grow beyond who needs to know."""
+    parent = await _readable_task(session, principal, task_id)
+    sub = await service.create_subtask(session, principal, parent, body)
+    return await _task_out(session, sub, principal)
+
+
+@router.patch("/{task_id}/status", response_model=TaskOut)
+async def change_status(
+    task_id: uuid.UUID,
+    body: StatusChange,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    task = await _readable_task(session, principal, task_id)
+    task = await service.change_status(session, principal, task, body)
+    return await _task_out(session, task, principal, with_subtasks=True)

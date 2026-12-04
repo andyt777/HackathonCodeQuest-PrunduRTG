@@ -47,6 +47,7 @@ class Task(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
     creator_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    group_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"), index=True)
 
     # Metadata in clear (needed by the server for rules, sorting, notifications) – spec §5.
     status: Mapped[str] = mapped_column(String(15), default="nou")
@@ -86,3 +87,31 @@ class TaskKeyEnvelope(Base):
     ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
     created_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+ASSIGNMENT_STATUSES = ("pending", "accepted", "refused", "withdrawn")
+
+
+class TaskAssignment(Base):
+    """Who executes a task. Created when a task is assigned (creation, subtasks) and,
+    from E4, on every delegation (with delegated_by forming the delegation chain)."""
+
+    __tablename__ = "task_assignments"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'accepted', 'refused', 'withdrawn')", name="ck_task_assignments_status"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"), index=True)
+    assignee_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"), index=True)
+    # Set when the assignment was made to a whole group (the user is that group's member/leader).
+    assignee_group_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("groups.id", ondelete="SET NULL"))
+    delegated_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    encrypted_handoff_note: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Refusal reason, encrypted on the phone with the task key (the server cannot read it).
+    encrypted_refusal_reason: Mapped[bytes | None] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(10), default="pending")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
