@@ -154,10 +154,10 @@ Echipa folosește aceleași noduri (`GET /graph`), plus `GET /tasks?view=overdue
 
 | Endpoint | Stare |
 |---|---|
-| `GET /notifications` | ⬜ |
-| `POST /notifications/{id}/read` | ⬜ |
-| `POST /notifications/read-all` | 🆕 |
-| `WS /ws` (JWT la conectare) | ⬜ |
+| `GET /notifications?since=<ISO>&limit=100` | ✅ cele mai noi primele; `since` = doar cele create după (reconectare) |
+| `POST /notifications/{id}/read` | ✅ 204; notificarea altcuiva → 404 |
+| `POST /notifications/read-all` | ✅ `{ "updated": 3 }` |
+| `WS /ws` (JWT la conectare) | ✅ vezi mai jos |
 
 ```json
 { "id": "…", "event_id": "…", "type": "task.completed", "task_id": "…|null",
@@ -172,6 +172,27 @@ Echipa folosește aceleași noduri (`GET /graph`), plus `GET /tasks?view=overdue
 - `seal_verified` = semnătura Ed25519 a acțiunii a fost validată de server („sigiliu verificat”).
 - Tipuri folosite acum: `task.assigned`, `task.accepted`, `task.refused`, `task.submitted`, `task.approved`, `task.completed`, `task.parent_completed`, `task.deadline_warning`, `device.revoked`, `sentinel.alert`.
 - **WS**: mesaj `{ "type": "notification.new", "notification": {…} }`. Aplicația reîmprospătează centrul de notificări, coboară notificarea „pe fir” și, dacă e în fundal, afișează o notificare locală. La reconectare cere `GET /notifications`.
+
+### Cine primește ce (serverul, `app/notifications/service.py`)
+
+| Eveniment | Destinatari · mesaj |
+|---|---|
+| `task.assigned` | executantul: „Ai primit un task nou de la Ana” |
+| `task.accepted` / `task.refused` | cine i-a delegat: „Mihai a acceptat / a refuzat taskul delegat de tine” |
+| `task.submitted` | cine a delegat + liderul grupului: „Mihai a trimis rezultatul la revizuire” |
+| finalizare | **tot lanțul** (creator, cei care au delegat, executanți, liderul grupului), pe rol: executantul `task.approved` „Taskul tău a fost aprobat de Ana”; cine a delegat `task.completed` „Taskul delegat de tine lui Mihai e finalizat” (+ `receipts`); liderul „Un task din grupul tău e finalizat”. Cel care a aprobat primește rândul deja citit (ca să vadă confirmările), fără push. |
+| `task.parent_completed` | lanțul părintelui + lanțurile tuturor subtaskurilor; creatorul vede `receipts` |
+| `task.deadline_warning` | executanții activi („Termenul taskului tău e în mai puțin de 24 de ore” / „Termen depășit”) și cine le-a delegat; o singură dată pe task. Verificare la `DEADLINE_SCAN_MINUTES`. |
+| `device.revoked` | proprietarul dispozitivului; dispozitivul revocat primește și `{ "type": "device.revoked", "device_id" }` pe WS, apoi conexiunea se închide cu codul 4401 |
+
+Agenții și utilizatorii inactivi nu primesc notificări. Pentru alte module: `await notifications.emit(session, event, task, actor, target_id=…, seal_verified=…)` în aceeași tranzacție cu acțiunea; push-ul pleacă doar după `commit`.
+
+### `WS /ws`
+1. Conectare la `wss://…/ws`. Token-ul: antetul `Authorization: Bearer <access>` **sau** primul mesaj `{ "type": "auth", "token": "<access>" }` în maximum 10 s (nu în URL: ar ajunge în loguri).
+2. Server → `{ "type": "ready", "unread": 3 }`. Eroare de autentificare → `{ "type": "error", "code": "device_revoked", "message": "…" }` și închidere cu codul **4401**.
+3. Server → `notification.new` (mai sus) și `notification.receipt` `{ "event_id", "user_id", "read_at" }` (cineva a citit o notificare la care ai `receipts`).
+4. Client → `{ "type": "ping" }` → `{ "type": "pong" }`. Serverul reverifică dispozitivul la fiecare minut; tokenul expirat nu închide conexiunea deja autentificată.
+5. La reconectare: `GET /notifications?since=<created_at-ul celei mai noi notificări primite>`.
 
 ---
 

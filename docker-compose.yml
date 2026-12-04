@@ -24,6 +24,8 @@ x-app-env: &app-env
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
   AI_CACHE_DIR: /app/ai-cache
+  DEADLINE_SCAN_MINUTES: ${DEADLINE_SCAN_MINUTES:-5}
+  DEADLINE_WARNING_HOURS: ${DEADLINE_WARNING_HOURS:-24}
 
 # Schema-owner credentials. Given ONLY to the one-shot migrate job and the test runner,
 # never to the long-running API process.

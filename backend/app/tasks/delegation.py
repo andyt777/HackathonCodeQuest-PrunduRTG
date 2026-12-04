@@ -26,6 +26,7 @@ from app.core.deps import Principal, require
 from app.core.errors import AppError, Conflict, NotFound
 from app.dispatch.models import DispatchProposal
 from app.groups.models import Group, GroupMember
+from app.notifications import service as notifications
 from app.tasks.models import CLASSIFICATION_RANK, Task, TaskAssignment, TaskKeyEnvelope
 from app.tasks.schemas import DelegateRequest, EnvelopeIn, RekeyRequest
 from app.tasks.service import FINAL, task_facts
@@ -185,6 +186,8 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
         group_id=str(group.id) if group else None, delegation_count=task.delegation_count,
         by_dispatcher=bool(proposal and proposal.auto),
     )
+    for user in targets:
+        await notifications.emit(session, "task.assigned", task, actor, target_id=user.id)
     await session.commit()
     return task
 

@@ -4,8 +4,9 @@
  * the request (docs/CONTRACT_API.md §7) – screens receive plain titles exactly as from the mock.
  *
  * Implemented on the server: profile, tasks, detail, actions, subtasks, groups (E1–E3),
- * delegation, Dispatcher, proposals, closing the circle (E4).
- * Not yet (return empty): notifications (E5), activity feed and indicators (E6/E11).
+ * delegation, Dispatcher, proposals, closing the circle (E4), notifications + WS /ws (E5,
+ * see real/realtime.ts).
+ * Not yet (return empty): activity feed and indicators (E6/E11).
  */
 import {
   buildRekey,
@@ -37,6 +38,7 @@ import type {
   WebEdge,
   WebNode,
 } from '@/api/types';
+import { subscribe as subscribeLive, toNotifications, type NotificationDto } from '@/api/real/realtime';
 import { useSession } from '@/store/session';
 
 
@@ -611,16 +613,24 @@ export const realClient: ApiClient = {
     } satisfies TaskCircle;
   },
 
-  // --- notifications: E5 ---
+  // --- notifications (bodies are generic; titles are decrypted from taskId by the screens) ---
   async listNotifications() {
-    return [];
+    return toNotifications(await apiFetch<NotificationDto[]>('/notifications'));
   },
-  async markNotificationRead() {},
-  async markAllNotificationsRead() {},
-  /** Live server events arrive with E5 (WebSocket); until then only local events (auto-assignment). */
+  async markNotificationRead(id) {
+    await apiFetch(`/notifications/${id}/read`, { method: 'POST' });
+  },
+  async markAllNotificationsRead() {
+    await apiFetch('/notifications/read-all', { method: 'POST' });
+  },
+  /** Server events (WS /ws) plus local ones raised by this client (auto-assignment notices). */
   subscribe(listener) {
     listeners.add(listener);
-    return () => listeners.delete(listener);
+    const unsubscribeLive = subscribeLive(listener);
+    return () => {
+      listeners.delete(listener);
+      unsubscribeLive();
+    };
   },
 
   /** The Dispatcher's ranking for a would-be subtask of `category` (deterministic, best first). */

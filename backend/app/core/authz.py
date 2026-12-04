@@ -120,6 +120,10 @@ POLICIES: dict[str, Rule] = {
     "meeting.read": lambda u, r: _is_human(u) and (_owns(u, r) or _is_manager(u) or _participates(u, r)),
     "meeting.record": lambda u, r: _is_human(u) and _owns(u, r),
     "meeting.decide": lambda u, r: _is_human(u) and _owns(u, r),
+    # Notifications: everyone sees and marks only their own.
+    "notification.list": lambda u, r: _is_human(u),
+    "notification.read": lambda u, r: _is_human(u) and _owns(u, r),
+    "realtime.connect": lambda u, r: _is_human(u),
 }
 
 

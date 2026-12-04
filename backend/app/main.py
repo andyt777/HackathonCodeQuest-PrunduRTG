@@ -1,5 +1,10 @@
 """FastAPI entrypoint for RETEAUA."""
 
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -21,10 +26,27 @@ from app.groups.router import router as groups_router
 from app.skills.router import router as skills_router
 from app.tasks.router import router as tasks_router
 from app.meetings.router import router as meetings_router
+from app.notifications.router import router as notifications_router
+from app.notifications.scheduler import deadline_loop
+from app.realtime.router import router as realtime_router
 from app.users.router import router as users_router
 
 settings = get_settings()
 settings.require_jwt_secret()  # fail fast: the API must never start without a signing key
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    # Periodic deadline check (notifications). Off in tests, which call the check directly.
+    scan = None
+    if settings.deadline_scan_minutes and settings.environment != "test":
+        scan = asyncio.create_task(deadline_loop())
+    yield
+    if scan is not None:
+        scan.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await scan
+
 
 app = FastAPI(
     title=settings.app_name,
@@ -34,6 +56,7 @@ app = FastAPI(
     docs_url="/docs" if settings.docs_enabled else None,
     redoc_url=None,
     openapi_url="/openapi.json" if settings.docs_enabled else None,
+    lifespan=lifespan,
 )
 
 app.state.limiter = limiter
@@ -58,6 +81,8 @@ app.include_router(dispatch_router)
 app.include_router(skills_router)
 app.include_router(graph_router)
 app.include_router(meetings_router)
+app.include_router(notifications_router)
+app.include_router(realtime_router)
 
 
 @app.get("/health", tags=["system"])

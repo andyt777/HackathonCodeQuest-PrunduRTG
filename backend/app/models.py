@@ -6,11 +6,13 @@ from app.core.signatures import Signature
 from app.dispatch.models import DispatchProposal
 from app.groups.models import Group, GroupMember
 from app.meetings.models import Meeting, MeetingChunk, MeetingParticipant, MeetingSuggestion
+from app.notifications.models import Notification
 from app.skills.models import Skill, UserSkill
 from app.tasks.models import Task, TaskAssignment, TaskKeyEnvelope
 from app.users.models import User
 
 __all__ = [
-    "AuditEvent", "Device", "Signature", "DispatchProposal", "Skill", "UserSkill", "Group", "GroupMember", "Meeting", "MeetingChunk", "MeetingParticipant",
-    "MeetingSuggestion", "RefreshToken", "Task", "TaskAssignment", "TaskKeyEnvelope", "User",
+    "AuditEvent", "Device", "DispatchProposal", "Group", "GroupMember", "Meeting", "MeetingChunk",
+    "MeetingParticipant", "MeetingSuggestion", "Notification", "RefreshToken", "Signature", "Skill", "Task",
+    "TaskAssignment", "TaskKeyEnvelope", "User", "UserSkill",
 ]

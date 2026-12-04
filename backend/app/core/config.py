@@ -56,6 +56,11 @@ class Settings(BaseSettings):
     meeting_audio_max_mb: int = Field(default=20, ge=1, le=20)  # Gemini inline-audio limit
     meeting_max_chunks: int = Field(default=240, ge=1)  # 240 x 30 s = 2 h
 
+    # --- Notifications ------------------------------------------------------------
+    # How often tasks are checked for a deadline at risk (0 = never; tests call the check directly).
+    deadline_scan_minutes: int = Field(default=5, ge=0, le=1440)
+    deadline_warning_hours: int = Field(default=24, ge=1, le=168)
+
     @field_validator("jwt_secret")
     @classmethod
     def reject_placeholder_secret(cls, value: SecretStr | None) -> SecretStr | None:
