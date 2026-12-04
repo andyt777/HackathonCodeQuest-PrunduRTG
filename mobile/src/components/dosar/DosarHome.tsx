@@ -22,6 +22,7 @@ import { useActivity, useFolder, useHomeStats, useMe, useSendToDispatcher } from
 import { formatAgo } from '@/lib/labels';
 import { Avatar } from '@/components/Avatar';
 import { useToast } from '@/components/Toast';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Screen } from '@/components/ui/Screen';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Surface } from '@/components/ui/Surface';
@@ -191,13 +192,7 @@ export function DosarHome() {
         right={
           <View style={styles.headerRight}>
             {!isOpen && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Notificări"
-                onPress={() => router.push('/notifications')}
-                style={styles.iconButton}>
-                <Ionicons name="notifications-outline" size={19} color={colors.text} />
-              </Pressable>
+<NotificationBell />
             )}
             <Pressable
               accessibilityRole="button"
