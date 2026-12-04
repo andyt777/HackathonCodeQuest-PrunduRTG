@@ -20,6 +20,7 @@ import {
 } from '@/account/flows.ts';
 import { fetchRecipient, type DirectoryEntry, type GroupDto } from '@/account/groups';
 import { apiFetch } from '@/api/authClient';
+import { meetingMethods } from '@/api/real/meetings';
 import type { ApiClient, TaskView } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import type {
@@ -331,6 +332,8 @@ function emit(body: string, taskId: string) {
 // --- the client ------------------------------------------------------------------------------
 
 export const realClient: ApiClient = {
+  ...meetingMethods,
+
   async getMe() {
     return summary(await apiFetch<UserSummary & { email: string }>('/users/me'));
   },
@@ -611,6 +614,28 @@ export const realClient: ApiClient = {
       delegationLimit: c.delegation_limit,
       closed: c.closed,
     } satisfies TaskCircle;
+  },
+
+  // --- Delegare screen: the Dispatcher's ranking + delegation, on top of E4 (delegateTo wraps the key) ---
+  async getDelegationCandidates(taskId) {
+    const [r, task] = await Promise.all([
+      apiFetch<RankingDto>(`/tasks/${taskId}/delegation-candidates`),
+      apiFetch<TaskDto>(`/tasks/${taskId}`),
+    ]);
+    return {
+      candidates: [r.best, ...r.alternatives].filter((c): c is CandidateDto => !!c).map(toCandidate),
+      ineligible: r.ineligible.map((x) => ({ user: summary(x.user), reason: x.reason })),
+      weights: { skills: r.weights.skills, load: r.weights.load, approval: r.weights.approval, hasKey: r.weights.has_key },
+      delegationCount: task.delegation_count,
+      delegationLimit: task.delegation_limit,
+    };
+  },
+  async delegateTask(taskId, userId) {
+    const task = await apiFetch<TaskDto>(`/tasks/${taskId}`);
+    await delegateTo(task, userId);
+    invalidateCaches();
+    const who = await userById(userId);
+    return { message: `Delegat lui ${who.name.split(' ')[0]} · ${task.delegation_count + 1}/${task.delegation_limit} delegări` };
   },
 
   // --- notifications (bodies are generic; titles are decrypted from taskId by the screens) ---
