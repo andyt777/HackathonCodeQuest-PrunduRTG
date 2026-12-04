@@ -1,0 +1,30 @@
+# Secrets
+.env
+*.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node / Expo
+node_modules/
+.expo/
+dist/
+web-build/
+*.tsbuildinfo
+
+# Runtime data
+backups/*
+!backups/.gitkeep
+backend/storage/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
