@@ -289,7 +289,8 @@ async def add_chunk(
 
 async def _candidates(session: AsyncSession, meeting: Meeting) -> list[scrib.Candidate]:
     pids = set(await participant_ids(session, meeting.id))
-    query = select(User).where(User.status == "active")
+    # Stable order: the prompt (and therefore the AI cache key) must not depend on row order.
+    query = select(User).where(User.status == "active").order_by(User.name, User.id)
     # Without an explicit participant list, Scrib matches against every active colleague.
     if pids:
         query = query.where(User.id.in_(pids | {meeting.organizer_id}))
