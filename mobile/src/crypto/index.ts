@@ -5,3 +5,4 @@ export * from './kdf.ts';
 export * from './keys.ts';
 export * from './params.ts';
 export * from './random.ts';
+export * from './signature.ts';
