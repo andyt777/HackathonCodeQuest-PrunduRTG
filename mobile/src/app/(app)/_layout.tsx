@@ -31,7 +31,7 @@ export default function AppLayout() {
       }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="task/new" options={{ title: 'Task nou' }} />
-      <Stack.Screen name="task/[id]/index" options={{ title: 'Detaliu task' }} />
+      <Stack.Screen name="task/[id]/index" options={{ headerShown: false, title: 'Detaliu task' }} />
       <Stack.Screen name="task/[id]/delegate" options={{ title: 'Delegare' }} />
       <Stack.Screen name="task/[id]/split" options={{ title: 'Împărțire în subtaskuri' }} />
       <Stack.Screen name="task/[id]/timeline" options={{ title: 'Istoricul taskului' }} />

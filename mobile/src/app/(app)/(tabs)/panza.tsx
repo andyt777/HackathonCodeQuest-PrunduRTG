@@ -1,5 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
+import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
@@ -52,7 +53,14 @@ export default function PanzaScreen() {
   const toast = useToast();
   const reduced = useReducedMotion();
 
-  const [taskId, setTaskId] = useState<string | null>(null);
+  // "Vezi pe Pânză" from a task detail opens the web on that task.
+  const { task: taskParam } = useLocalSearchParams<{ task?: string }>();
+  const [taskId, setTaskId] = useState<string | null>(taskParam ?? null);
+  const [seenParam, setSeenParam] = useState(taskParam);
+  if (taskParam !== seenParam) {
+    setSeenParam(taskParam);
+    if (taskParam) setTaskId(taskParam);
+  }
   const circle = useTaskCircle(taskId).data;
   const [focusId, setFocusId] = useState<string | null>(null);
   const [pending, setPending] = useState<{ task: FolderTask; node: WebNode } | null>(null);
