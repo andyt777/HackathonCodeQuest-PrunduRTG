@@ -18,6 +18,7 @@ import {
 } from '@/account/flows.ts';
 import { fetchRecipient, type DirectoryEntry, type GroupDto } from '@/account/groups';
 import { apiFetch } from '@/api/authClient';
+import { meetingMethods } from '@/api/real/meetings';
 import type { ApiClient, TaskView } from '@/api/client';
 import { ApiError } from '@/api/errors';
 import type {
@@ -186,6 +187,8 @@ async function myOpenTasks(): Promise<TaskDto[]> {
 // --- the client ------------------------------------------------------------------------------
 
 export const realClient: ApiClient = {
+  ...meetingMethods,
+
   async getMe() {
     return summary(await apiFetch<UserSummary & { email: string }>('/users/me'));
   },

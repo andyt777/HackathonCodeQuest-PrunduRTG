@@ -26,6 +26,7 @@ export default function AppLayout() {
       <Stack.Screen name="doc/[id]" options={{ title: 'Spider · document' }} />
       <Stack.Screen name="agent/[id]" options={{ title: 'Legitimație agent' }} />
       <Stack.Screen name="user/[id]" options={{ title: 'Profil coleg' }} />
+      <Stack.Screen name="meet" options={{ headerShown: false, title: 'Ședință' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notificări', headerRight: () => null }} />
       <Stack.Screen name="devices" options={{ title: 'Dispozitive' }} />
       <Stack.Screen name="alerts/[id]" options={{ title: 'Alertă Santinela' }} />

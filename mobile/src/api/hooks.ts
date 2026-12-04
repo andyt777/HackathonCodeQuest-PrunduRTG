@@ -163,3 +163,37 @@ export function useSplitTask() {
     },
   });
 }
+
+// --- Ședințe -------------------------------------------------------------------------------
+
+export function useMeetings() {
+  return useQuery({ queryKey: ['meetings'], queryFn: () => api.listMeetings() });
+}
+
+export function useMeeting(id: string | null) {
+  return useQuery({ queryKey: ['meeting', id], queryFn: () => api.getMeeting(id!), enabled: !!id });
+}
+
+export function useMeetingSuggestions(id: string | null) {
+  return useQuery({ queryKey: ['meetingSuggestions', id], queryFn: () => api.listMeetingSuggestions(id!), enabled: !!id });
+}
+
+/** Approve / reject a Scrib suggestion; an approval creates a task, so task screens refresh too. */
+export function useDecideSuggestion(meetingId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (
+      d:
+        | { kind: 'approve'; id: string; approval: Parameters<typeof api.approveMeetingSuggestion>[2] }
+        | { kind: 'reject'; id: string },
+    ) =>
+      d.kind === 'approve'
+        ? api.approveMeetingSuggestion(meetingId, d.id, d.approval)
+        : api.rejectMeetingSuggestion(meetingId, d.id),
+    onSuccess: () => {
+      for (const key of [['meetingSuggestions', meetingId], ['meetings'], ['tasks'], ['taskDetail'], queryKeys.folder, queryKeys.homeStats]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
+  });
+}

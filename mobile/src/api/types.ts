@@ -250,3 +250,58 @@ export type AppEvent = { type: 'notification.new'; notification: AppNotification
 
 /** One row of "Împărțire în subtaskuri" (§14.4): the leader splits a task and delegates every part. */
 export type SplitItem = { title: string; category: string; deadline: string; assigneeId: string };
+
+// --- Ședințe (Scrib, spec §11) -------------------------------------------------------------
+
+export type MeetingPerson = { id: string; name: string; type: UserType };
+
+export type MeetingSummary = {
+  id: string;
+  title: string;
+  status: string;
+  organizer: MeetingPerson;
+  isOrganizer: boolean;
+  participants: MeetingPerson[];
+  chunkCount: number;
+  recordedMs: number;
+  suggestions: { pending: number; approved: number; rejected: number };
+  /** The AI answer came from the demo cache (API unavailable): the UI says so. */
+  aiFromCache: boolean;
+  createdAt: string;
+  endedAt: string | null;
+};
+
+export type TranscriptLine = { seq: number; startMs: number; text: string; fromCache: boolean };
+
+export type MeetingDetail = MeetingSummary & { transcript: TranscriptLine[]; summary: string | null; decisions: string[] };
+
+/** Result of uploading one ~30 s audio chunk: its transcript arrives in the same answer. */
+export type ChunkResult = { seq: number; durationMs: number; chunkCount: number; recordedMs: number; text: string; fromCache: boolean };
+
+export type MeetingSuggestion = {
+  id: string;
+  position: number;
+  status: 'pending' | 'approved' | 'rejected';
+  title: string;
+  description: string;
+  /** Name as heard in the meeting; `assignee` when it matched a participant. */
+  responsible: string | null;
+  assignee: MeetingPerson | null;
+  deadline: string | null; // YYYY-MM-DD
+  minute: number | null;
+  quote: string;
+  /** The quote was found in the transcript. */
+  quoteVerified: boolean;
+  taskId: string | null;
+};
+
+/** Where an approved suggestion goes: a subtask of a chosen task (delegated now) or the Dosar. */
+export type SuggestionTarget = { kind: 'subtask'; parentId: string } | { kind: 'folder' };
+
+export type SuggestionApproval = {
+  title: string;
+  description: string;
+  assigneeId: string | null;
+  deadline: string | null;
+  target: SuggestionTarget;
+};

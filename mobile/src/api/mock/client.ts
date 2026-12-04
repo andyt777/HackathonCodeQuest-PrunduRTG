@@ -162,7 +162,20 @@ function seal(text: string, salt: string, extra = 16) {
   return out;
 }
 
+/** Ședințele trec prin Scrib, pe server: datele de test nu au transcriere. */
+const meetingsNeedServer = () =>
+  Promise.reject(new ApiError('Ședințele merg doar cu serverul real (pornește aplicația fără modul demo).', 501));
+
 export const mockClient: ApiClient = {
+  listMeetings: async () => [],
+  getMeeting: meetingsNeedServer,
+  createMeeting: meetingsNeedServer,
+  uploadMeetingChunk: meetingsNeedServer,
+  endMeeting: meetingsNeedServer,
+  listMeetingSuggestions: async () => [],
+  approveMeetingSuggestion: meetingsNeedServer,
+  rejectMeetingSuggestion: meetingsNeedServer,
+
   async getMe() {
     return delay(currentUser());
   },
