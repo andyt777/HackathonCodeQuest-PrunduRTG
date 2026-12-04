@@ -19,6 +19,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
+from app.core import events
 from app.auth.models import Device
 from app.core.config import get_settings
 from app.core.deps import Principal, require
@@ -171,6 +172,11 @@ async def delegate(session: AsyncSession, principal: Principal, task: Task, body
             "delegation_count": task.delegation_count, "proposal_id": str(proposal.id) if proposal else None,
         },
     )
+    await events.emit(
+        session, "task.delegated", task_id=task.id, actor_id=actor.id, target_ids=[u.id for u in targets],
+        group_id=str(group.id) if group else None, delegation_count=task.delegation_count,
+        by_dispatcher=bool(proposal and proposal.auto),
+    )
     await session.commit()
     return task
 
@@ -224,6 +230,9 @@ async def withdraw(session: AsyncSession, principal: Principal, task: Task, assi
     await audit.record(
         session, action="task.withdraw", actor_id=principal.user.id, device_id=principal.device.id,
         resource_type="task", resource_id=task.id, payload={"assignee_id": str(assignment.assignee_user_id)},
+    )
+    await events.emit(
+        session, "task.withdrawn", task_id=task.id, actor_id=principal.user.id, target_ids=[assignment.assignee_user_id]
     )
     await session.commit()
     return task
@@ -304,6 +313,10 @@ async def rekey(session: AsyncSession, principal: Principal, task: Task, body: R
             "key_version": task.key_version, "kept": len(keep), "previous_ciphertext_sha256": previous_hashes,
             "removed": sorted(str(u) for u in set(previous) - keep),
         },
+    )
+    await events.emit(
+        session, "task.rekeyed", task_id=task.id, actor_id=principal.user.id, target_ids=sorted(keep, key=str),
+        key_version=task.key_version, removed=sorted(str(u) for u in set(previous) - keep),
     )
     await session.commit()
     return task
