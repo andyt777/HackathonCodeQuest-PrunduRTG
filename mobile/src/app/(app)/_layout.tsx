@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router, Stack } from 'expo-router';
 import { Pressable } from 'react-native';
 
-import { colors } from '@/theme';
+import { colors, fonts } from '@/theme';
 
 function NotificationsBell() {
   // Unread counter and offline indicator are added in E5 / E7.
@@ -24,13 +24,14 @@ export default function AppLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.text,
-        headerTitleStyle: { fontWeight: '700' },
+        headerTitleStyle: { fontFamily: fonts.bold, fontSize: 17 },
+        headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
         headerRight: () => <NotificationsBell />,
       }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="task/new" options={{ title: 'Task nou' }} />
-      <Stack.Screen name="task/[id]/index" options={{ title: 'Detaliu task' }} />
+      <Stack.Screen name="task/[id]/index" options={{ headerShown: false, title: 'Detaliu task' }} />
       <Stack.Screen name="task/[id]/delegate" options={{ title: 'Delegare' }} />
       <Stack.Screen name="task/[id]/split" options={{ title: 'Împărțire în subtaskuri' }} />
       <Stack.Screen name="task/[id]/timeline" options={{ title: 'Istoricul taskului' }} />

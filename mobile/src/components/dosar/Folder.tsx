@@ -7,6 +7,7 @@ import Animated, {
   withSpring,
   type SharedValue,
 } from 'react-native-reanimated';
+import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
 
 import { Text } from '@/components/ui/Text';
 import { colors } from '@/theme';
@@ -79,6 +80,16 @@ export function Folder({ open, clock, bump, label, sublabel, onPress, disabled }
       onPressIn={() => press.set(withSpring(1, PRESS))}
       onPressOut={() => press.set(withSpring(0, PRESS))}>
       <Animated.View style={[styles.root, rootStyle]}>
+        {/* soft silk light under the folder, so it lifts off the ink */}
+        <Svg style={styles.glow} width={FOLDER_W + 120} height={120} pointerEvents="none">
+          <Defs>
+            <RadialGradient id="folderGlow" cx="50%" cy="50%" rx="50%" ry="50%">
+              <Stop offset="0" stopColor={colors.silk} stopOpacity="0.16" />
+              <Stop offset="1" stopColor={colors.silk} stopOpacity="0" />
+            </RadialGradient>
+          </Defs>
+          <Ellipse cx={(FOLDER_W + 120) / 2} cy={60} rx={(FOLDER_W + 120) / 2} ry={60} fill="url(#folderGlow)" />
+        </Svg>
         <View style={styles.tab} />
         <LinearGradient colors={['#222C40', '#141A27']} style={styles.back} />
         <Animated.View style={[styles.paper, styles.paperBack, paperBack]} />
@@ -87,7 +98,7 @@ export function Folder({ open, clock, bump, label, sublabel, onPress, disabled }
         </Animated.View>
         <Animated.View style={[styles.front, flapStyle]}>
           <LinearGradient
-            colors={['#2D3952', '#1C2436']}
+            colors={['#3A4866', '#212A3F']}
             style={[StyleSheet.absoluteFill, { borderRadius: 20 }]}
           />
           <View style={styles.label}>
@@ -102,6 +113,7 @@ export function Folder({ open, clock, bump, label, sublabel, onPress, disabled }
 
 const styles = StyleSheet.create({
   root: { width: FOLDER_W, height: FOLDER_H },
+  glow: { position: 'absolute', left: -60, bottom: -58 },
   tab: {
     position: 'absolute',
     left: 10,
@@ -131,8 +143,9 @@ const styles = StyleSheet.create({
     height: 140,
     borderRadius: 20,
     transformOrigin: ['50%', '100%', 0],
-    borderTopWidth: 1,
-    borderColor: colors.edge,
+    borderWidth: 1,
+    borderColor: 'rgba(201,210,227,0.16)',
+    borderTopColor: 'rgba(201,210,227,0.32)',
   },
   label: { position: 'absolute', left: 24, bottom: 20 },
   labelText: { color: colors.text, fontSize: 16, fontWeight: '600' },

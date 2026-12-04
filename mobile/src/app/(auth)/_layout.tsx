@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 
-import { colors } from '@/theme';
+import { colors, fonts } from '@/theme';
 
 export default function AuthLayout() {
   return (
@@ -8,6 +8,8 @@ export default function AuthLayout() {
       screenOptions={{
         headerStyle: { backgroundColor: colors.background },
         headerTintColor: colors.text,
+        headerTitleStyle: { fontFamily: fonts.bold, fontSize: 17 },
+        headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
       }}>
       <Stack.Screen name="welcome" options={{ headerShown: false }} />

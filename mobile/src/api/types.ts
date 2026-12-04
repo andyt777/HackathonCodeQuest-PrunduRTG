@@ -182,3 +182,33 @@ export type TaskCircle = {
   delegationLimit: number;
   closed: boolean;
 };
+
+/** One line of "Activitate recentă" (from the audit trail; texts never contain encrypted content in clear). */
+export type ActivityItem = { id: string; actor: UserSummary; text: string; at: string };
+
+/** Actions the server allows the viewer on a task (authorize() decides, the UI only shows them). */
+export type TaskAction = 'accept' | 'refuse' | 'submit' | 'approve' | 'reject' | 'delegate' | 'split';
+
+/** What the server stores for the encrypted fields (§5). Until E2 this is a visual simulation. */
+export type SealedFields = {
+  algorithm: string;
+  keyVersion: number;
+  nonce: string;
+  title: string;
+  description: string;
+  simulated: boolean;
+};
+
+export type TaskDetail = {
+  task: TaskSummary;
+  /** Decrypted locally with the task key. */
+  description: string;
+  /** Handoff note written by the delegator, per delegate user id (encrypted with the task key). */
+  handoffNotes: Record<string, string>;
+  subtasks: TaskSummary[];
+  circle: TaskCircle;
+  sealed: SealedFields;
+  actions: TaskAction[];
+};
+
+export type TaskActionResult = { message: string; parentClosed?: { id: string; title: string } };

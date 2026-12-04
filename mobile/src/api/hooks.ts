@@ -14,6 +14,8 @@ export const queryKeys = {
   teamWeb: ['teamWeb'] as const,
   circle: (id: string) => ['circle', id] as const,
   homeStats: ['homeStats'] as const,
+  activity: ['activity'] as const,
+  taskDetail: (id: string) => ['taskDetail', id] as const,
 };
 
 export function useTasks(view: TaskView = 'mine') {
@@ -40,7 +42,7 @@ export function useDecideProposal() {
 
 /** Everything the Dosar/Aprobări flow touches. */
 function invalidateDosar(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb]) {
+  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb, queryKeys.activity]) {
     qc.invalidateQueries({ queryKey: key });
   }
 }
@@ -51,6 +53,10 @@ export function useMe() {
 
 export function useTeam() {
   return useQuery({ queryKey: queryKeys.team, queryFn: () => api.listTeam() });
+}
+
+export function useActivity() {
+  return useQuery({ queryKey: queryKeys.activity, queryFn: () => api.listActivity(3) });
 }
 
 export function useHomeStats() {
@@ -99,5 +105,23 @@ export function useDelegateFolderTask() {
   return useMutation({
     mutationFn: ({ taskId, userId }: { taskId: string; userId: string }) => api.delegateFolderTask(taskId, userId),
     onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useTaskDetail(id: string) {
+  return useQuery({ queryKey: queryKeys.taskDetail(id), queryFn: () => api.getTaskDetail(id) });
+}
+
+/** Accept / refuse / submit / approve / reject: everything that shows tasks is refreshed. */
+export function useTaskAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, reason }: { id: string; action: Parameters<typeof api.performTaskAction>[1]; reason?: string }) =>
+      api.performTaskAction(id, action, reason),
+    onSuccess: () => {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
   });
 }
