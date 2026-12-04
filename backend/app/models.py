@@ -4,10 +4,11 @@ from app.audit.models import AuditEvent
 from app.auth.models import Device, RefreshToken
 from app.groups.models import Group, GroupMember
 from app.meetings.models import Meeting, MeetingChunk, MeetingParticipant, MeetingSuggestion
+from app.notifications.models import Notification
 from app.tasks.models import Task, TaskAssignment, TaskKeyEnvelope
 from app.users.models import User
 
 __all__ = [
     "AuditEvent", "Device", "Group", "GroupMember", "Meeting", "MeetingChunk", "MeetingParticipant",
-    "MeetingSuggestion", "RefreshToken", "Task", "TaskAssignment", "TaskKeyEnvelope", "User",
+    "MeetingSuggestion", "Notification", "RefreshToken", "Task", "TaskAssignment", "TaskKeyEnvelope", "User",
 ]

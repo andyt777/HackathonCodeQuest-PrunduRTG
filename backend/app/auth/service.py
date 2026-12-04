@@ -15,6 +15,7 @@ from app.auth.models import Device, RefreshToken
 from app.auth.schemas import DeviceInfo, LoginRequest, PreloginResponse, RegisterRequest, TokenPair
 from app.core.config import get_settings
 from app.core.errors import Conflict, Unauthorized
+from app.notifications import service as notifications
 from app.core.security import (
     create_access_token,
     hash_password,
@@ -200,5 +201,7 @@ async def revoke_device(session: AsyncSession, actor: User, actor_device: Device
             session, action="device.revoke", actor_id=actor.id, device_id=actor_device.id,
             resource_type="device", resource_id=device.id, payload={"owner_id": str(device.user_id)},
         )
+        # Tells the owner and cuts the device's live connection (WS event device.revoked).
+        await notifications.device_revoked(session, device, actor)
         await session.commit()
     return device
