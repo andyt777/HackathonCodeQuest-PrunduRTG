@@ -11,6 +11,8 @@ export const queryKeys = {
   parents: ['parents'] as const,
   me: ['me'] as const,
   team: ['team'] as const,
+  teamWeb: ['teamWeb'] as const,
+  circle: (id: string) => ['circle', id] as const,
   homeStats: ['homeStats'] as const,
 };
 
@@ -38,7 +40,7 @@ export function useDecideProposal() {
 
 /** Everything the Dosar/Aprobări flow touches. */
 function invalidateDosar(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats]) {
+  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats, queryKeys.teamWeb]) {
     qc.invalidateQueries({ queryKey: key });
   }
 }
@@ -75,6 +77,27 @@ export function useSendToDispatcher() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (taskIds: string[]) => api.sendToDispatcher(taskIds),
+    onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useTeamWeb() {
+  return useQuery({ queryKey: queryKeys.teamWeb, queryFn: () => api.getTeamWeb() });
+}
+
+export function useTaskCircle(taskId: string | null) {
+  return useQuery({
+    queryKey: queryKeys.circle(taskId ?? ''),
+    queryFn: () => api.getTaskCircle(taskId!),
+    enabled: !!taskId,
+  });
+}
+
+/** Drag a Dosar task onto a node of the web. */
+export function useDelegateFolderTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ taskId, userId }: { taskId: string; userId: string }) => api.delegateFolderTask(taskId, userId),
     onSuccess: () => invalidateDosar(qc),
   });
 }

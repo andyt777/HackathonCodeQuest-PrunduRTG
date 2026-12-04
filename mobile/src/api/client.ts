@@ -9,7 +9,9 @@ import type {
   HomeStats,
   NewTaskInput,
   ParentOption,
+  TaskCircle,
   TaskSummary,
+  TeamWeb,
   UserSummary,
 } from './types';
 
@@ -34,6 +36,12 @@ export interface ApiClient {
   listParentOptions(): Promise<ParentOption[]>;
   /** Server rules (§7): subtask deadline ≤ parent, classification ≥ parent. Errors are in Romanian. */
   createFolderTask(input: NewTaskInput): Promise<FolderTask>;
+  /** The team as a web: nodes on clearance rings, threads = delegations. */
+  getTeamWeb(): Promise<TeamWeb>;
+  /** Key holders and chain of one task (Pânza task selector). */
+  getTaskCircle(taskId: string): Promise<TaskCircle>;
+  /** Delegate a Dosar task straight to someone (dragged onto a node). Server rules apply (§7). */
+  delegateFolderTask(taskId: string, userId: string): Promise<void>;
   /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
   sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }
