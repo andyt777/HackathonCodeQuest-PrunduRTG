@@ -1,0 +1,57 @@
+name: reteaua
+
+# Usage: cp .env.example .env  (then edit secrets)  &&  docker compose up -d --build
+
+x-db-env: &db-env
+  POSTGRES_DB: ${POSTGRES_DB:-reteaua}
+  POSTGRES_USER: ${POSTGRES_USER:-reteaua}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: *db-env
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      # Bound to localhost only – the database is never exposed to the network.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-reteaua}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-reteaua}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8081}
+    ports:
+      - "${API_PORT:-8000}:8000"
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *db-env
+      PGHOST: db
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      BACKUP_INTERVAL_MIN: ${BACKUP_INTERVAL_MIN:-5}
+      BACKUP_KEEP: ${BACKUP_KEEP:-10}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+
+volumes:
+  db-data:

@@ -1,0 +1,4 @@
+{
+  "executionEnvironments": [{ "root": "backend" }],
+  "exclude": ["mobile", "**/node_modules", "**/__pycache__"]
+}
