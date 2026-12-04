@@ -11,7 +11,12 @@ import { test } from 'node:test';
 
 import {
   buildRekey,
+  createFields,
   decryptTask,
+  delegateFields,
+  rekeyFields,
+  statusFields,
+  verifyContentSignature,
   encryptNewTask,
   encryptTaskNote,
   loginAccount,
@@ -24,7 +29,7 @@ import {
   wrapForRecipients,
 } from '../src/account/flows.ts';
 import { ApiError, createHttp } from '../src/api/http.ts';
-import { fingerprint } from '../src/crypto/index.ts';
+import { fingerprint, fromBase64, signAction, toBase64 } from '../src/crypto/index.ts';
 
 const API = process.env.E2E_API_URL;
 const PASSWORD = 'o-parola-lunga-de-test-123';
@@ -174,4 +179,62 @@ test('delegation chain with real keys, handoff note, then the circle closes (rek
   const after = await http<TaskDto>(`/tasks/${task.id}`, { token: ioana.token });
   assert.equal(decryptTask(after, ioana.identity, ioana.id).plainTitle, 'Notificare către furnizor', 'readable with the NEW key');
   assert.equal(after.my_envelope!.key_version, 2);
+});
+
+test('every action signed in TypeScript is accepted by the Python server; content seal verified on the phone', { skip: !API }, async () => {
+  const ana = await newUser('Ana', 'leader');
+  const mihai = await newUser('Mihai');
+
+  // Signed creation of Ana's own task.
+  const payload = encryptNewTask(ana.id, [selfRecipient(ana.identity, ana.id)], {
+    title: 'Raport semnat', description: 'Conținut autentic', classification: 'confidential', priority: 'normala',
+  });
+  const createSig = signAction(ana.identity, createFields(payload, { groupId: null, parentId: null, assigneeId: ana.id }));
+  let task = await http<TaskDto>('/tasks', { method: 'POST', token: ana.token, body: { ...payload, signature: createSig } });
+  assert.equal(task.content_signature, createSig);
+  assert.equal(verifyContentSignature(task, ana.identity.signPublic), true, 'creator signature verified on the phone');
+
+  // A server that swapped the ciphertext would be caught by the phone.
+  const forged = { ...task, title: toBase64(fromBase64(task.title).map((b, i) => (i === 20 ? b ^ 1 : b))) };
+  assert.equal(verifyContentSignature(forged, ana.identity.signPublic), false);
+
+  // Signed delegation: the signature covers the exact envelope.
+  const envelopes = wrapForRecipients(task, ana.identity, ana.id, [await keysOf(ana, mihai.id)]);
+  await http(`/tasks/${task.id}/delegate`, {
+    method: 'POST', token: ana.token,
+    body: { to_user_id: mihai.id, envelopes, signature: signAction(ana.identity, delegateFields(task, mihai.id, envelopes)) },
+  });
+
+  // Signed state changes, including an encrypted result.
+  task = await http<TaskDto>(`/tasks/${task.id}`, { token: mihai.token });
+  for (const st of ['acceptat', 'in_lucru']) {
+    task = await http<TaskDto>(`/tasks/${task.id}/status`, {
+      method: 'PATCH', token: mihai.token, body: { status: st, signature: signAction(mihai.identity, statusFields(task, st, null)) },
+    });
+  }
+  const result = encryptTaskNote(task, mihai.identity, mihai.id, 'result', 'Gata, verificat.');
+  task = await http<TaskDto>(`/tasks/${task.id}/status`, {
+    method: 'PATCH', token: mihai.token,
+    body: { status: 'in_revizuire', result, signature: signAction(mihai.identity, statusFields(task, 'in_revizuire', result)) },
+  });
+  task = await http<TaskDto>(`/tasks/${task.id}`, { token: ana.token });
+  task = await http<TaskDto>(`/tasks/${task.id}/status`, {
+    method: 'PATCH', token: ana.token, body: { status: 'finalizat', signature: signAction(ana.identity, statusFields(task, 'finalizat', null)) },
+  });
+
+  // Signed rekey; the new content is vouched for by Ana.
+  const keep = await Promise.all(task.rekey_recipients!.map((u) => (u === ana.id ? selfRecipient(ana.identity, ana.id) : keysOf(ana, u))));
+  const rekey = buildRekey(task, ana.identity, ana.id, keep);
+  const closed = await http<TaskDto>(`/tasks/${task.id}/rekey`, {
+    method: 'POST', token: ana.token, body: { ...rekey, signature: signAction(ana.identity, rekeyFields(task.id, rekey)) },
+  });
+  assert.equal(closed.content_signed_action, 'task.rekey');
+  assert.equal(verifyContentSignature(closed, ana.identity.signPublic), true);
+  assert.equal(verifyContentSignature(closed, mihai.identity.signPublic), false, 'only the real signer verifies');
+
+  // A forged signature is refused by the server.
+  await assert.rejects(
+    http(`/tasks/${task.id}/status`, { method: 'PATCH', token: ana.token, body: { status: 'anulat', signature: signAction(mihai.identity, statusFields(closed, 'anulat', null)) } }),
+    (e: unknown) => e instanceof ApiError && (e.code === 'invalid_signature' || e.code === 'invalid_transition'),
+  );
 });

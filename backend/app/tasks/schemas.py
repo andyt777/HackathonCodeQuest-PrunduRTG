@@ -37,6 +37,7 @@ class TaskCreate(BaseModel):
     description: EncryptedText
     category: str | None = Field(default=None, max_length=60, description="Competența (categoria) taskului")
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
+    signature: Annotated[bytes, _b64(64, 64)] | None = Field(default=None, description="Ed25519, semnată pe telefon")
 
 
 class SubtaskCreate(BaseModel):
@@ -49,6 +50,7 @@ class SubtaskCreate(BaseModel):
     description: EncryptedText
     category: str | None = Field(default=None, max_length=60)
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
+    signature: Annotated[bytes, _b64(64, 64)] | None = Field(default=None, description="Ed25519, semnată pe telefon")
 
 
 class DelegateRequest(BaseModel):
@@ -60,6 +62,7 @@ class DelegateRequest(BaseModel):
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
     handoff_note: EncryptedNote | None = None
     proposal_id: uuid.UUID | None = Field(default=None, description="Propunerea Dispecerului aprobată")
+    signature: Annotated[bytes, _b64(64, 64)] | None = Field(default=None, description="Ed25519, semnată pe telefon")
 
 
 class RekeyRequest(BaseModel):
@@ -71,6 +74,7 @@ class RekeyRequest(BaseModel):
     description: EncryptedText
     result: EncryptedText | None = None
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
+    signature: Annotated[bytes, _b64(64, 64)] | None = Field(default=None, description="Ed25519, semnată pe telefon")
 
 
 class StatusChange(BaseModel):
@@ -78,6 +82,7 @@ class StatusChange(BaseModel):
     # Both encrypted on the phone with the task key.
     reason: EncryptedNote | None = Field(default=None, description="Obligatoriu la refuz")
     result: EncryptedText | None = Field(default=None, description="Rezultatul, la trimiterea spre revizuire")
+    signature: Annotated[bytes, _b64(64, 64)] | None = Field(default=None, description="Ed25519, semnată pe telefon")
 
 
 def b64(value: bytes | None) -> str | None:
@@ -152,6 +157,11 @@ class TaskOut(BaseModel):
     category: str | None
     delegation_limit: int
     returned: bool
+    # Who signed the current content (creator at creation, or whoever closed the circle) – the
+    # phone verifies it with that person's public key before showing the task (spec §10).
+    content_signature: str | None
+    content_signed_by: uuid.UUID | None
+    content_signed_action: str | None
     # What the caller may do now (computed by authorize()); the UI shows only these buttons.
     allowed_actions: list[str]
     subtasks: list[SubtaskSummary] | None = None
