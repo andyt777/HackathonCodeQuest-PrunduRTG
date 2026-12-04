@@ -31,6 +31,20 @@ class Settings(BaseSettings):
     rate_limit_auth: str = "5/minute"
     rate_limit_enabled: bool = True
 
+    # --- AI (Gemini) ---------------------------------------------------------
+    # Without a key the AI adapter serves only cached results (demo fallback).
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-flash-latest"
+    ai_cache_dir: str = "/app/ai-cache"
+    ai_timeout_s: float = Field(default=60.0, gt=0)
+
+    # --- Meetings / Scrib (E9) ----------------------------------------------
+    # 32 random bytes, base64. Held only by the process that runs Scrib; encrypts
+    # transcripts and suggestions at rest (AES-256-GCM). Unset => meetings unavailable.
+    scrib_storage_key: SecretStr | None = None
+    meeting_audio_max_mb: int = Field(default=20, ge=1, le=20)  # Gemini inline-audio limit
+    meeting_max_chunks: int = Field(default=240, ge=1)  # 240 x 30 s = 2 h
+
     @field_validator("jwt_secret")
     @classmethod
     def reject_placeholder_secret(cls, value: SecretStr | None) -> SecretStr | None:

@@ -19,6 +19,11 @@ x-app-env: &app-env
   ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
   REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
   RATE_LIMIT_AUTH: ${RATE_LIMIT_AUTH:-5/minute}
+  # E9 – meetings (Scrib). Without GEMINI_API_KEY only cached AI results are served.
+  SCRIB_STORAGE_KEY: ${SCRIB_STORAGE_KEY:-}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-flash-latest}
+  AI_CACHE_DIR: /app/ai-cache
 
 # Schema-owner credentials. Given ONLY to the one-shot migrate job and the test runner,
 # never to the long-running API process.
@@ -62,6 +67,9 @@ services:
       migrate:
         condition: service_completed_successfully
     environment: *app-env
+    volumes:
+      # AI result cache (demo fallback when Gemini is unreachable).
+      - ./demo-data/ai-cache:/app/ai-cache
     ports:
       # Localhost only: reached by the Android emulator (10.0.2.2) and by the cloudflared tunnel.
       - "${API_BIND:-127.0.0.1}:${API_PORT:-8000}:8000"

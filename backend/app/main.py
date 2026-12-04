@@ -17,6 +17,7 @@ from app.core.rate_limit import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
 from app.groups.router import router as groups_router
 from app.tasks.router import router as tasks_router
+from app.meetings.router import router as meetings_router
 from app.users.router import router as users_router
 
 settings = get_settings()
@@ -50,6 +51,7 @@ app.include_router(devices_router)
 app.include_router(audit_router)
 app.include_router(groups_router)
 app.include_router(tasks_router)
+app.include_router(meetings_router)
 
 
 @app.get("/health", tags=["system"])
