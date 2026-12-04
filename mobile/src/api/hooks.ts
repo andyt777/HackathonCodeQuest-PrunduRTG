@@ -35,6 +35,7 @@ export function useProposals() {
 export function useDecideProposal() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: (v: { id: string; decision: 'approve' | 'reject' }) => v.decision === 'approve' ? 'Propunere a Dispecerului aprobată · task delegat' : 'Propunere a Dispecerului respinsă' },
     mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
       decision === 'approve' ? api.approveProposal(id) : api.rejectProposal(id),
     onSettled: () => invalidateDosar(qc),
@@ -75,6 +76,7 @@ export function useParentOptions() {
 export function useCreateFolderTask() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: () => 'Task nou creat și criptat pe telefon' },
     mutationFn: (input: NewTaskInput) => api.createFolderTask(input),
     onSuccess: () => invalidateDosar(qc),
   });
@@ -83,6 +85,7 @@ export function useCreateFolderTask() {
 export function useSendToDispatcher() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: (ids: string[]) => `Plic trimis Dispecerului · ${ids.length} taskuri` },
     mutationFn: (taskIds: string[]) => api.sendToDispatcher(taskIds),
     onSuccess: () => invalidateDosar(qc),
   });
@@ -104,6 +107,7 @@ export function useTaskCircle(taskId: string | null) {
 export function useDelegateFolderTask() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: () => 'Task delegat direct din Pânză' },
     mutationFn: ({ taskId, userId }: { taskId: string; userId: string }) => api.delegateFolderTask(taskId, userId),
     onSuccess: () => invalidateDosar(qc),
   });
@@ -117,6 +121,7 @@ export function useTaskDetail(id: string) {
 export function useTaskAction() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: (v: { action: string }) => ({ accept: 'Task acceptat', refuse: 'Task refuzat (cu motiv)', submit: 'Task trimis la revizuire', approve: 'Task aprobat · cheia rotită', reject: 'Rezultat respins' } as Record<string, string>)[v.action] ?? v.action },
     mutationFn: ({ id, action, reason }: { id: string; action: Parameters<typeof api.performTaskAction>[1]; reason?: string }) =>
       api.performTaskAction(id, action, reason),
     onSuccess: () => {
@@ -154,6 +159,7 @@ export function useSuggestAssignees(parentId: string, category: string) {
 export function useSplitTask() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: (v: { items: unknown[] }) => `Task împărțit în ${v.items.length} subtaskuri delegate` },
     mutationFn: ({ parentId, items }: { parentId: string; items: Parameters<typeof api.splitTask>[1] }) =>
       api.splitTask(parentId, items),
     onSuccess: () => {
@@ -182,6 +188,7 @@ export function useMeetingSuggestions(id: string | null) {
 export function useDecideSuggestion(meetingId: string) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: (v: { kind: 'approve' | 'reject' }) => v.kind === 'approve' ? 'Sugestie Scrib aprobată · task creat' : 'Sugestie Scrib respinsă' },
     mutationFn: (
       d:
         | { kind: 'approve'; id: string; approval: Parameters<typeof api.approveMeetingSuggestion>[2] }
@@ -205,6 +212,7 @@ export function useDelegationCandidates(taskId: string) {
 export function useDelegateTask(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { log: () => 'Task delegat · cheia împachetată pentru destinatar' },
     mutationFn: ({ userId, note }: { userId: string; note: string }) => api.delegateTask(taskId, userId, note),
     onSuccess: () => {
       for (const key of [['candidates', taskId], ['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.teamWeb, queryKeys.activity]) {
