@@ -16,6 +16,7 @@ export const queryKeys = {
   homeStats: ['homeStats'] as const,
   activity: ['activity'] as const,
   taskDetail: (id: string) => ['taskDetail', id] as const,
+  notifications: ['notifications'] as const,
 };
 
 export function useTasks(view: TaskView = 'mine') {
@@ -119,9 +120,25 @@ export function useTaskAction() {
     mutationFn: ({ id, action, reason }: { id: string; action: Parameters<typeof api.performTaskAction>[1]; reason?: string }) =>
       api.performTaskAction(id, action, reason),
     onSuccess: () => {
-      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb]) {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb, queryKeys.notifications]) {
         qc.invalidateQueries({ queryKey: key });
       }
     },
+  });
+}
+
+export function useNotifications() {
+  return useQuery({ queryKey: queryKeys.notifications, queryFn: () => api.listNotifications() });
+}
+
+export function useUnreadCount() {
+  return useNotifications().data?.filter((n) => !n.readAt).length ?? 0;
+}
+
+export function useMarkRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string | 'all') => (id === 'all' ? api.markAllNotificationsRead() : api.markNotificationRead(id)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.notifications }),
   });
 }

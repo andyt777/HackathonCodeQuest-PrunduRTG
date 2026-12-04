@@ -212,3 +212,38 @@ export type TaskDetail = {
 };
 
 export type TaskActionResult = { message: string; parentClosed?: { id: string; title: string } };
+
+/** Notification types delivered over WS /ws and stored in `notifications` (spec §8, §16). */
+export type NotificationType =
+  | 'task.assigned'
+  | 'task.accepted'
+  | 'task.refused'
+  | 'task.submitted'
+  | 'task.approved'
+  | 'task.completed'
+  | 'task.parent_completed'
+  | 'task.deadline_warning'
+  | 'device.revoked'
+  | 'sentinel.alert';
+
+/**
+ * A notification. `body` is generic and never contains task content in clear; the task title
+ * is decrypted locally from `taskId`. `receipts` (only for the person who delegated) shows who
+ * of the other recipients has seen it (read confirmation, §8).
+ */
+export type AppNotification = {
+  id: string;
+  eventId: string;
+  type: NotificationType;
+  taskId: string | null;
+  actor: UserSummary | null;
+  body: string;
+  createdAt: string;
+  readAt: string | null;
+  /** Completion notifications carry the server-verified Ed25519 signature ("sigiliu verificat"). */
+  sealVerified: boolean;
+  receipts?: { user: UserSummary; readAt: string | null }[];
+};
+
+/** Server → client push events (WebSocket in E5; an in-memory bus in the mock). */
+export type AppEvent = { type: 'notification.new'; notification: AppNotification };

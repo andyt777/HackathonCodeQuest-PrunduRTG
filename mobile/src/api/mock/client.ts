@@ -13,6 +13,17 @@ import type {
 } from '../types';
 import { folderSeed, proposalInputs, taskContent, tasks, users } from './data';
 import { profileOf, propose, teamMembers } from './dispatcher';
+import {
+  bindCurrentUser,
+  delegatorOf,
+  listFor,
+  markRead,
+  notify,
+  notifyCompleted,
+  notifyParentClosed,
+  seedNotifications,
+  subscribe,
+} from './notifications';
 
 /** Simulated network latency, so loading states (skeletons) are exercised. */
 const LATENCY_MS = 400;
@@ -22,6 +33,8 @@ const delay = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => reso
 export const DEMO_PERSONAS = [users.ana, users.mihai, users.maria] as const;
 let current: UserSummary = users.ana;
 const currentUser = () => current;
+bindCurrentUser(() => current.id);
+seedNotifications();
 
 /** Switch the demo persona (welcome screen / settings). The caller clears the query cache. */
 export function setMockPersona(userId: string) {
@@ -38,6 +51,7 @@ export function resetMockProposals() {
   proposals = proposalInputs.map((p) => propose(p.id, p.task));
   folder = structuredClone(folderSeed);
   sessionEdges = [];
+  seedNotifications();
 }
 
 /** Delegations made in this session from the Pânza (drag a task onto a node). */
@@ -150,6 +164,24 @@ export const mockClient: ApiClient = {
     return delay(teamMembers());
   },
 
+  async listNotifications() {
+    return delay(listFor(currentUser().id));
+  },
+
+  async markNotificationRead(id) {
+    markRead(currentUser().id, id);
+    return delay(undefined);
+  },
+
+  async markAllNotificationsRead() {
+    markRead(currentUser().id);
+    return delay(undefined);
+  },
+
+  subscribe(listener) {
+    return subscribe(listener);
+  },
+
   async listActivity(limit = 3) {
     const items: ActivityItem[] = [];
     const first = (name: string) => name.split(' ')[0];
@@ -257,27 +289,46 @@ export const mockClient: ApiClient = {
     const me = currentUser();
     const mine = [...t.chain].reverse().find((n) => n.user.id === me.id);
     switch (action) {
-      case 'accept':
+      case 'accept': {
         mine!.status = 'accepted';
         if (t.status === 'nou') t.status = 'acceptat';
+        const by = delegatorOf(t, me.id);
+        if (by) notify({ type: 'task.accepted', taskId: t.id, actor: me }, [{ user: by, body: `${me.name.split(' ')[0]} a acceptat taskul delegat de tine` }]);
         return delay({ message: 'Ai acceptat taskul · ai primit cheia' });
+      }
       case 'refuse':
         if (!reason?.trim()) throw new ApiError('Refuzul cere un motiv.', 422);
         mine!.status = 'refused';
+        {
+          const by = delegatorOf(t, me.id);
+          if (by) {
+            notify({ type: 'task.refused', taskId: t.id, actor: me }, [
+              { user: by, body: `${me.name.split(' ')[0]} a refuzat taskul delegat de tine · vezi motivul` },
+            ]);
+          }
+        }
         return delay({ message: 'Ai refuzat taskul · s-a întors la cel care l-a delegat' });
-      case 'submit':
+      case 'submit': {
         t.status = 'in_revizuire';
+        const by = delegatorOf(t, me.id);
+        notify({ type: 'task.submitted', taskId: t.id, actor: me }, [
+          ...(by ? [{ user: by, body: `${me.name.split(' ')[0]} a trimis rezultatul la revizuire` }] : []),
+          { user: users.ana, body: `${me.name.split(' ')[0]} a trimis un rezultat de aprobat` },
+        ]);
         return delay({ message: 'Trimis la revizuire' });
+      }
       case 'reject':
         t.status = 'in_lucru';
         return delay({ message: 'Respins · taskul s-a întors în lucru' });
       case 'approve': {
         t.status = 'finalizat';
         t.keyVersion += 1; // închiderea cercului: cheie nouă doar pentru cine mai are nevoie
+        notifyCompleted(t, me);
         const parent = tasks.find((x) => x.id === t.parentId);
         if (parent && tasks.filter((x) => x.parentId === parent.id).every((x) => x.status === 'finalizat')) {
           parent.status = 'finalizat';
           parent.keyVersion += 1;
+          notifyParentClosed(parent);
           return delay({ message: 'Aprobat · cercul s-a închis', parentClosed: { id: parent.id, title: parent.title } });
         }
         return delay({ message: 'Aprobat · cercul s-a închis' });
@@ -295,6 +346,9 @@ export const mockClient: ApiClient = {
     }
     folder = folder.filter((t) => t.id !== taskId);
     sessionEdges = [...sessionEdges, { from: currentUser().id, to: userId, count: 1 }];
+    notify({ type: 'task.assigned', taskId, actor: currentUser() }, [
+      { user, body: `Ai primit un task nou de la ${currentUser().name.split(' ')[0]}` },
+    ]);
     return delay(undefined);
   },
 
@@ -376,6 +430,12 @@ export const mockClient: ApiClient = {
 
   async approveProposal(id) {
     setStatus(id, 'approved');
+    {
+      const p = proposals.find((x) => x.id === id)!;
+      notify({ type: 'task.assigned', taskId: p.task.id, actor: currentUser() }, [
+        { user: p.best.user, body: `Ai primit un task nou de la ${currentUser().name.split(' ')[0]}` },
+      ]);
+    }
     return delay(undefined);
   },
 
