@@ -325,3 +325,11 @@ export type DeviceInfo = {
   lastSeen: string;
   isCurrent: boolean;
 };
+
+/** A team (§6): one leader, members and AI agents. Membership decides who a leader can delegate to. */
+export type GroupInfo = {
+  id: string;
+  name: string;
+  leaderId: string;
+  members: { user: UserSummary; inGroup: 'leader' | 'member' }[];
+};

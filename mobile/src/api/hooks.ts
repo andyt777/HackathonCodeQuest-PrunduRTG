@@ -234,3 +234,42 @@ export function useRevokeDevice() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['devices'] }),
   });
 }
+
+export function useGroupList() {
+  return useQuery({ queryKey: ['groups'], queryFn: () => api.listGroups() });
+}
+
+export function useDirectory() {
+  return useQuery({ queryKey: ['directory'], queryFn: () => api.listDirectory() });
+}
+
+/** Any change to a team changes who can be delegated to: tasks, web and team views refresh too. */
+function useGroupMutation<V>(fn: (v: V) => Promise<unknown>, log: (v: V) => string) {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { log },
+    mutationFn: fn,
+    onSuccess: () => qc.invalidateQueries(),
+  });
+}
+
+export function useCreateGroup() {
+  return useGroupMutation(
+    (v: { name: string; leaderId: string; memberIds: string[] }) => api.createGroup(v.name, v.leaderId, v.memberIds),
+    (v) => `Grup creat: ${v.name}`,
+  );
+}
+
+export function useAddGroupMember() {
+  return useGroupMutation(
+    (v: { groupId: string; userId: string; name: string }) => api.addGroupMember(v.groupId, v.userId),
+    (v) => `Adăugat în grup: ${v.name}`,
+  );
+}
+
+export function useRemoveGroupMember() {
+  return useGroupMutation(
+    (v: { groupId: string; userId: string; name: string }) => api.removeGroupMember(v.groupId, v.userId),
+    (v) => `Scos din grup: ${v.name}`,
+  );
+}
