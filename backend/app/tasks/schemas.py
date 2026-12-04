@@ -15,7 +15,7 @@ EncryptedNote = Annotated[bytes, _b64(29, 28 + 4 * 1024)]  # at least one byte o
 Classification = Literal["nesecret", "confidential", "secret"]
 Priority = Literal["scazuta", "normala", "ridicata", "urgenta"]
 Status = Literal["nou", "acceptat", "in_lucru", "in_revizuire", "finalizat", "refuzat", "anulat"]
-View = Literal["all", "mine", "created", "group", "overdue"]
+View = Literal["all", "mine", "created", "group", "overdue", "folder"]
 
 
 class EnvelopeIn(BaseModel):
@@ -35,6 +35,7 @@ class TaskCreate(BaseModel):
     deadline: datetime | None = None
     title: EncryptedTitle
     description: EncryptedText
+    category: str | None = Field(default=None, max_length=60, description="Competența (categoria) taskului")
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
 
 
@@ -46,6 +47,29 @@ class SubtaskCreate(BaseModel):
     deadline: datetime | None = None
     title: EncryptedTitle
     description: EncryptedText
+    category: str | None = Field(default=None, max_length=60)
+    envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
+
+
+class DelegateRequest(BaseModel):
+    """Delegate to ONE user or to ONE group (then every member gets the key)."""
+
+    to_user_id: uuid.UUID | None = None
+    to_group_id: uuid.UUID | None = None
+    # The task key wrapped on the delegator's phone for every new recipient (current key version).
+    envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
+    handoff_note: EncryptedNote | None = None
+    proposal_id: uuid.UUID | None = Field(default=None, description="Propunerea Dispecerului aprobată")
+
+
+class RekeyRequest(BaseModel):
+    """Closing the circle: content re-encrypted with a NEW task key (version + 1), wrapped only
+    for the people who still need it."""
+
+    key_version: int = Field(ge=2)
+    title: EncryptedTitle
+    description: EncryptedText
+    result: EncryptedText | None = None
     envelopes: list[EnvelopeIn] = Field(min_length=1, max_length=50)
 
 
@@ -79,6 +103,7 @@ class AssignmentOut(BaseModel):
     status: str
     created_at: datetime
     refusal_reason: str | None  # ciphertext
+    handoff_note: str | None  # ciphertext, encrypted with the task key
 
 
 class Progress(BaseModel):
@@ -121,6 +146,12 @@ class TaskOut(BaseModel):
     # The circle (spec §5): who holds the current key, and who held an older one (cut off at rekey).
     key_holders: list[uuid.UUID]
     former_holders: list[uuid.UUID]
+    circle_closed: bool
+    # Who must receive the new key when the circle is closed (only when "rekey" is allowed).
+    rekey_recipients: list[uuid.UUID] | None = None
+    category: str | None
+    delegation_limit: int
+    returned: bool
     # What the caller may do now (computed by authorize()); the UI shows only these buttons.
     allowed_actions: list[str]
     subtasks: list[SubtaskSummary] | None = None

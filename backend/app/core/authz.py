@@ -95,6 +95,23 @@ POLICIES: dict[str, Rule] = {
     "task.approve": lambda u, r: _is_human(u) and _attr(r, "has_key") and _can_review(r),
     "task.reject": lambda u, r: _is_human(u) and _attr(r, "has_key") and _can_review(r),
     "task.cancel": lambda u, r: _is_human(u) and (_attr(r, "is_creator") or _is_manager(u)),
+    # Delegation (spec §6–7): whoever currently holds the work (executor, its creator or the group
+    # leader) and holds the key. Agents never delegate. The numeric rules are checked by the service.
+    "task.delegate": lambda u, r: _is_human(u)
+    and _attr(r, "has_key")
+    and (_attr(r, "is_assignee") or _attr(r, "is_creator") or _attr(r, "is_group_leader")),
+    "task.withdraw": lambda u, r: _is_human(u) and _attr(r, "is_delegator"),
+    # Closing the circle (rekey after completion): creator, group leader or the last delegator.
+    "task.rekey": lambda u, r: _is_human(u)
+    and _attr(r, "has_key")
+    and (_attr(r, "is_creator") or _attr(r, "is_group_leader") or _attr(r, "is_assigner")),
+    # Dispatcher letters and proposals: managers and leaders.
+    "dispatch.use": lambda u, r: _is_human(u) and u.role in ("manager", "leader"),
+    # Skills (spec §7): manager or the user's group leader sets/approves; anyone proposes for themself.
+    "skill.manage": lambda u, r: _is_manager(u) or (_is_human(u) and u.role == "leader" and _attr(r, "leads_owner")),
+    "skill.propose": lambda u, r: _is_human(u),
+    # Clearance never changes automatically – only the manager (spec §7).
+    "user.set_clearance": lambda u, r: _is_manager(u),
     # Meetings (spec §6, §11): leaders and managers organise them; participants and
     # managers can read them; only the organizer records, ends and decides on suggestions.
     "meeting.create": lambda u, r: _is_human(u) and u.role in ("leader", "manager"),

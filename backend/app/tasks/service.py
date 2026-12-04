@@ -10,9 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
 from app.core.authz import Decision, Resource, authorize
+from app.core.config import get_settings
 from app.core.deps import Principal, require
 from app.core.errors import AppError, Conflict
 from app.groups.models import Group, GroupMember
+from app.skills import service as skills
+from app.skills.models import Skill
 from app.tasks.models import CLASSIFICATION_RANK, Task, TaskAssignment, TaskKeyEnvelope
 from app.tasks.schemas import EnvelopeIn, StatusChange, SubtaskCreate, TaskCreate
 from app.users.models import User
@@ -52,6 +55,7 @@ class TaskFacts:
     is_assigner: bool
     is_self_assigned: bool
     is_group_leader: bool
+    is_delegator: bool = False  # delegated the task to someone who has not accepted yet
 
     def resource(self, task: Task) -> Resource:
         return Resource(
@@ -64,6 +68,7 @@ class TaskFacts:
                 "is_self_assigned": self.is_self_assigned,
                 "is_assigner": self.is_assigner,
                 "is_group_leader": self.is_group_leader,
+                "is_delegator": self.is_delegator,
             },
         )
 
@@ -87,6 +92,7 @@ async def task_facts(session: AsyncSession, task: Task, user_id: uuid.UUID) -> T
         # Someone who assigned the work to themself may also close it (no second person involved).
         is_self_assigned=bool(mine) and all(a.delegated_by == user_id for a in mine),
         is_group_leader=leader_id == user_id,
+        is_delegator=any(a.delegated_by == user_id and a.status == "pending" for a in active),
     )
 
 
@@ -105,6 +111,14 @@ async def allowed_actions(session: AsyncSession, task: Task, user: User) -> list
         and authorize(user, "task.create_subtask", resource) is Decision.ALLOW
     ):
         actions.append("split")
+    if (
+        task.status not in FINAL
+        and task.delegation_count < get_settings().max_delegations
+        and authorize(user, "task.delegate", resource) is Decision.ALLOW
+    ):
+        actions.append("delegate")
+    if task.status == "finalizat" and not task.circle_closed and authorize(user, "task.rekey", resource) is Decision.ALLOW:
+        actions.append("rekey")
     return actions
 
 
@@ -143,6 +157,15 @@ def _store_envelopes(session: AsyncSession, task_id: uuid.UUID, envelopes: list[
         )
 
 
+async def _category_id(session: AsyncSession, name: str | None) -> uuid.UUID | None:
+    if not name:
+        return None
+    skill_id = await session.scalar(select(Skill.id).where(Skill.name == name))
+    if skill_id is None:
+        raise AppError(422, "unknown_skill", f"Competența „{name}” nu există în catalog.")
+    return skill_id
+
+
 async def _ensure_new_id(session: AsyncSession, task_id: uuid.UUID) -> None:
     if await session.get(Task, task_id) is not None:
         raise Conflict("task_exists", "Există deja un task cu acest identificator.")
@@ -177,7 +200,7 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
     task = Task(
         id=body.id, creator_id=user.id, group_id=body.group_id, classification=body.classification,
         priority=body.priority, deadline=body.deadline, encrypted_title=body.title,
-        encrypted_description=body.description,
+        encrypted_description=body.description, category_skill_id=await _category_id(session, body.category),
     )
     session.add(task)
     await _flush_new_task(session)
@@ -224,6 +247,7 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
         id=body.id, parent_id=parent.id, creator_id=user.id, group_id=parent.group_id,
         classification=body.classification, priority=body.priority, deadline=body.deadline,
         encrypted_title=body.title, encrypted_description=body.description,
+        category_skill_id=await _category_id(session, body.category),
     )
     session.add(sub)
     await _flush_new_task(session)
@@ -273,8 +297,31 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
             a.status, a.decided_at, a.encrypted_refusal_reason = "refused", now, body.reason
     elif body.status == "in_revizuire" and body.result is not None:
         task.encrypted_result = body.result
+    elif body.status == "in_lucru" and task.status == "in_revizuire":
+        task.rework_count += 1  # sent back: no longer "approved first time"
     elif body.status == "finalizat":
         task.completed_at = now
+
+    # Skill evidence for the executor(s) in the task's category (spec §7).
+    if task.category_skill_id and body.status in ("finalizat", "refuzat"):
+        executors = (
+            [a.assignee_user_id for a in mine]
+            if body.status == "refuzat"
+            else list(
+                await session.scalars(
+                    select(TaskAssignment.assignee_user_id).where(
+                        TaskAssignment.task_id == task.id, TaskAssignment.status == "accepted"
+                    )
+                )
+            )
+        )
+        late = task.deadline is not None and now > task.deadline
+        if body.status == "refuzat" or late:
+            outcome = skills.FAILED
+        else:
+            outcome = skills.FIRST_TIME if task.rework_count == 0 else skills.AFTER_REWORK
+        for uid in executors:
+            await skills.record_outcome(session, uid, task.category_skill_id, outcome)
 
     previous = task.status
     task.status = body.status

@@ -15,12 +15,18 @@ from app.core.authz import Resource
 from app.core.db import get_session
 from app.core.deps import Principal, get_principal, require
 from app.groups.models import GroupMember
-from app.tasks import service
+from app.core.config import get_settings
+from app.dispatch.models import DispatchProposal
+from app.skills.models import Skill
+from app.tasks import delegation, service
+from app.tasks.delegation import rekey_recipients
 from app.tasks.models import Task, TaskAssignment, TaskKeyEnvelope
 from app.tasks.schemas import (
     AssignmentOut,
     EnvelopeOut,
     Progress,
+    DelegateRequest,
+    RekeyRequest,
     StatusChange,
     SubtaskCreate,
     SubtaskSummary,
@@ -55,6 +61,7 @@ async def _assignments(session: AsyncSession, task_id: uuid.UUID) -> list[Assign
             id=a.id, assignee_id=u.id, assignee_name=u.name, assignee_type=u.type, group_id=a.assignee_group_id,
             delegated_by=a.delegated_by, status=a.status, created_at=a.created_at,
             refusal_reason=b64(a.encrypted_refusal_reason),
+            handoff_note=b64(a.encrypted_handoff_note),
         )
         for a, u in rows
     ]
@@ -95,6 +102,8 @@ async def _task_out(
     env = await session.get(TaskKeyEnvelope, (task.id, principal.user.id, task.key_version))
     done, total = await service.progress(session, task.id)
     holders, former = await _circle(session, task)
+    actions = await service.allowed_actions(session, task, principal.user)
+    category = await session.scalar(select(Skill.name).where(Skill.id == task.category_skill_id)) if task.category_skill_id else None
     return TaskOut(
         id=task.id, parent_id=task.parent_id, group_id=task.group_id, creator_id=task.creator_id,
         status=task.status, priority=task.priority, classification=task.classification, deadline=task.deadline,
@@ -106,7 +115,12 @@ async def _task_out(
         progress=Progress(done=done, total=total),
         key_holders=holders,
         former_holders=former,
-        allowed_actions=await service.allowed_actions(session, task, principal.user),
+        circle_closed=task.circle_closed,
+        rekey_recipients=sorted(await rekey_recipients(session, task), key=str) if "rekey" in actions else None,
+        category=category,
+        delegation_limit=get_settings().max_delegations,
+        returned=task.returned,
+        allowed_actions=actions,
         subtasks=await _subtasks(session, task.id, principal.user.id) if with_subtasks else None,
     )
 
@@ -135,7 +149,7 @@ async def create_task(
 
 @router.get("", response_model=list[TaskOut])
 async def list_tasks(
-    view: View = Query("all", description="all | mine | created | group | overdue"),
+    view: View = Query("all", description="all | mine | created | group | overdue | folder"),
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ) -> list[TaskOut]:
@@ -163,6 +177,20 @@ async def list_tasks(
         query = query.where(Task.creator_id == uid)
     elif view == "group":
         query = query.where(Task.group_id.in_(select(GroupMember.group_id).where(GroupMember.user_id == uid)))
+    elif view == "folder":
+        # The leader's Dosar: own top-level tasks not delegated to anyone yet and not waiting
+        # for a Dispatcher decision.
+        query = query.where(
+            Task.creator_id == uid,
+            Task.parent_id.is_(None),
+            Task.status.not_in(service.FINAL),
+            ~Task.id.in_(
+                select(TaskAssignment.task_id).where(
+                    TaskAssignment.assignee_user_id != uid, TaskAssignment.status.in_(("pending", "accepted"))
+                )
+            ),
+            ~Task.id.in_(select(DispatchProposal.task_id).where(DispatchProposal.status == "pending")),
+        )
     elif view == "overdue":
         query = query.where(Task.deadline < datetime.now(UTC), Task.status.not_in((*service.FINAL, "refuzat")))
     tasks = (await session.scalars(query)).all()
@@ -210,4 +238,43 @@ async def change_status(
 ) -> TaskOut:
     task = await _readable_task(session, principal, task_id)
     task = await service.change_status(session, principal, task, body)
+    return await _task_out(session, task, principal, with_subtasks=True)
+
+
+@router.post("/{task_id}/delegate", response_model=TaskOut)
+async def delegate_task(
+    task_id: uuid.UUID,
+    body: DelegateRequest,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """Delegate to a person or a group (spec §7). The key envelopes for the new recipients are
+    produced on the delegator's phone."""
+    task = await _readable_task(session, principal, task_id)
+    task = await delegation.delegate(session, principal, task, body)
+    return await _task_out(session, task, principal, with_subtasks=True)
+
+
+@router.post("/{task_id}/delegations/{assignment_id}/withdraw", response_model=TaskOut)
+async def withdraw_delegation(
+    task_id: uuid.UUID,
+    assignment_id: uuid.UUID,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    task = await _readable_task(session, principal, task_id)
+    task = await delegation.withdraw(session, principal, task, assignment_id)
+    return await _task_out(session, task, principal, with_subtasks=True)
+
+
+@router.post("/{task_id}/rekey", response_model=TaskOut)
+async def rekey_task(
+    task_id: uuid.UUID,
+    body: RekeyRequest,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> TaskOut:
+    """Closing the circle (spec §5): new key version, wrapped only for who still needs the task."""
+    task = await _readable_task(session, principal, task_id)
+    task = await delegation.rekey(session, principal, task, body)
     return await _task_out(session, task, principal, with_subtasks=True)
