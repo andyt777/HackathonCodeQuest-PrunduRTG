@@ -15,6 +15,7 @@ from app.core.db import get_session
 from app.core.errors import register_error_handlers
 from app.core.rate_limit import limiter
 from app.core.security_headers import SecurityHeadersMiddleware
+from app.delegation.graph import router as graph_router
 from app.dispatch.router import router as dispatch_router
 from app.groups.router import router as groups_router
 from app.skills.router import router as skills_router
@@ -55,6 +56,7 @@ app.include_router(groups_router)
 app.include_router(tasks_router)
 app.include_router(dispatch_router)
 app.include_router(skills_router)
+app.include_router(graph_router)
 app.include_router(meetings_router)
 
 
