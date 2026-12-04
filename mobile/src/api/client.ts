@@ -5,6 +5,8 @@
 import { mockClient } from './mock/client';
 import type {
   ActivityItem,
+  AppEvent,
+  AppNotification,
   DispatchProposal,
   FolderTask,
   HomeStats,
@@ -52,6 +54,11 @@ export interface ApiClient {
   getTaskCircle(taskId: string): Promise<TaskCircle>;
   /** Delegate a Dosar task straight to someone (dragged onto a node). Server rules apply (§7). */
   delegateFolderTask(taskId: string, userId: string): Promise<void>;
+  listNotifications(): Promise<AppNotification[]>;
+  markNotificationRead(id: string): Promise<void>;
+  markAllNotificationsRead(): Promise<void>;
+  /** Live events for the signed-in user (WS /ws on the real server). Returns an unsubscribe function. */
+  subscribe(listener: (event: AppEvent) => void): () => void;
   /** Seal the letter: the Dispatcher proposes an assignee for each task (→ Aprobări). */
   sendToDispatcher(taskIds: string[]): Promise<{ proposals: number }>;
 }

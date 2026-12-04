@@ -1,7 +1,6 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { TaskView } from '@/api/client';
 import { useTasks } from '@/api/hooks';
@@ -9,6 +8,7 @@ import { Button } from '@/components/Button';
 import { Spider } from '@/components/mascot/Spider';
 import { TaskCard } from '@/components/TaskCard';
 import { Chip } from '@/components/ui/Chip';
+import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { Screen } from '@/components/ui/Screen';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Text } from '@/components/ui/Text';
@@ -39,13 +39,7 @@ export default function TasksScreen() {
         eyebrow={data ? `${data.length} ${data.length === 1 ? 'task' : 'taskuri'} · criptate E2E` : ' '}
         title="Taskuri"
         right={
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Notificări"
-            onPress={() => router.push('/notifications')}
-            style={styles.iconButton}>
-            <Ionicons name="notifications-outline" size={19} color={colors.text} />
-          </Pressable>
+<NotificationBell />
         }
       />
       <ScrollView
@@ -92,16 +86,6 @@ export default function TasksScreen() {
 }
 
 const styles = StyleSheet.create({
-  iconButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceRaised,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
   filtersBar: { flexGrow: 0, minHeight: 46 },
   filters: { paddingHorizontal: 18, gap: 6, paddingBottom: spacing.sm, alignItems: 'center' },
   list: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },

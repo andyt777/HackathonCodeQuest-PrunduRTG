@@ -57,10 +57,8 @@ export default function TaskDetailScreen() {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           setRefusing(false);
           setReason('');
-          toast.show(
-            r.parentClosed ? `„${r.parentClosed.title}” s-a închis automat · tot lanțul a fost notificat` : r.message,
-            r.parentClosed ? 'sparkles-outline' : 'checkmark',
-          );
+          // The parent closing is announced by the live notification on the thread.
+          toast.show(r.message, 'checkmark');
         },
         onError: (e) => {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
