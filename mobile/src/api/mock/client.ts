@@ -1,8 +1,8 @@
 import type { ApiClient } from '../client';
 import { ApiError } from '../errors';
-import type { DispatchProposal } from '../types';
-import { proposalInputs, tasks, users } from './data';
-import { propose } from './dispatcher';
+import type { DispatchProposal, FolderTask } from '../types';
+import { folderSeed, proposalInputs, tasks, users } from './data';
+import { propose, teamMembers } from './dispatcher';
 
 /** Simulated network latency, so loading states (skeletons) are exercised. */
 const LATENCY_MS = 400;
@@ -11,13 +11,20 @@ const delay = <T>(value: T) => new Promise<T>((resolve) => setTimeout(() => reso
 /** The mock "signed-in" user. Ana (leader) is the main demo persona. */
 export const MOCK_ME = users.ana;
 
-/** In-memory proposal state, so approve/reject survive refetches during a demo session. */
+/** In-memory state, so decisions survive refetches during a demo session. */
 let proposals: DispatchProposal[] = proposalInputs.map((p) => propose(p.id, p.task));
+let folder: FolderTask[] = structuredClone(folderSeed);
+let seq = 100;
 
-/** Dev helper: put every proposal back to pending (used by the empty state's reset button). */
+/** Dev helper: back to the seeded demo state (used by the empty state's reset button). */
 export function resetMockProposals() {
   proposals = proposalInputs.map((p) => propose(p.id, p.task));
+  folder = structuredClone(folderSeed);
 }
+
+const DAY = 24 * 3_600_000;
+const parentOf = (id: string | null) => (id ? tasks.find((t) => t.id === id) : undefined);
+const LEVEL = { nesecret: 0, confidential: 1, secret: 2 } as const;
 
 function setStatus(id: string, status: DispatchProposal['status']) {
   const p = proposals.find((x) => x.id === id);
@@ -27,6 +34,71 @@ function setStatus(id: string, status: DispatchProposal['status']) {
 }
 
 export const mockClient: ApiClient = {
+  async getMe() {
+    return delay(MOCK_ME);
+  },
+
+  async listTeam() {
+    return delay(teamMembers());
+  },
+
+  async getHomeStats() {
+    return delay({
+      inFolder: folder.length,
+      toApprove: proposals.filter((p) => p.status === 'pending').length,
+      delegated: proposals.filter((p) => p.status === 'approved').length,
+    });
+  },
+
+  async listFolder() {
+    return delay(structuredClone(folder));
+  },
+
+  async listParentOptions() {
+    const open = tasks.filter((t) => t.parentId === null && t.status !== 'finalizat' && t.status !== 'anulat');
+    return delay(open.map(({ id, title, deadline, classification }) => ({ id, title, deadline, classification })));
+  },
+
+  async createFolderTask(input) {
+    const title = input.title.trim();
+    if (!title) throw new ApiError('Scrie un titlu pentru task.', 422);
+    const parent = parentOf(input.parentId);
+    if (parent && new Date(input.deadline) > new Date(parent.deadline)) {
+      throw new ApiError('Termenul subtaskului nu poate depăși termenul taskului părinte.', 422);
+    }
+    if (parent && LEVEL[input.classification] < LEVEL[parent.classification]) {
+      throw new ApiError('Un subtask nu poate avea clasificare mai mică decât taskul părinte.', 422);
+    }
+    const days = Math.max(1, Math.round((new Date(input.deadline).getTime() - Date.now()) / DAY));
+    const task: FolderTask = { ...input, title, id: `t-n${seq++}`, returned: false, estimateHours: Math.min(8, days + 1) };
+    folder = [task, ...folder];
+    return delay(structuredClone(task));
+  },
+
+  async sendToDispatcher(taskIds) {
+    const batch = folder.filter((t) => taskIds.includes(t.id));
+    if (!batch.length) throw new ApiError('Pune întâi un task în plic.', 422);
+    folder = folder.filter((t) => !taskIds.includes(t.id));
+    const fresh = batch.map((t) =>
+      propose(`p-${seq++}`, {
+        id: t.id,
+        title: t.title,
+        category: t.category,
+        estimateHours: t.estimateHours,
+        priority: t.priority,
+        classification: t.classification,
+        deadline: t.deadline,
+        delegationCount: 0,
+        delegationLimit: 3,
+        keyHolders: [MOCK_ME.id],
+        alreadyAssigned: [MOCK_ME.id],
+      }),
+    );
+    // Fresh proposals go on top of the deck: the leader sees what they just sent.
+    proposals = [...fresh, ...proposals];
+    return delay({ proposals: fresh.length });
+  },
+
   async listTasks(view = 'mine') {
     const now = Date.now();
     const filtered = tasks.filter((t) => {
@@ -61,6 +133,25 @@ export const mockClient: ApiClient = {
 
   async rejectProposal(id) {
     setStatus(id, 'rejected');
+    // The task goes back into the Dosar, marked as returned.
+    const { task } = proposals.find((p) => p.id === id)!;
+    if (!folder.some((t) => t.id === task.id)) {
+      folder = [
+        {
+          id: task.id,
+          parentId: null,
+          title: task.title,
+          description: '',
+          category: task.category,
+          classification: task.classification,
+          priority: task.priority,
+          deadline: task.deadline,
+          estimateHours: task.estimateHours,
+          returned: true,
+        },
+        ...folder,
+      ];
+    }
     return delay(undefined);
   },
 };

@@ -4,7 +4,12 @@
  *
  *   score = 0.35*skill_match + 0.25*(1 - load) + 0.20*approval_rate + 0.20*(already_has_key ? 1 : 0)
  */
-import type { DispatchCandidate, DispatchProposal, DispatchWeights, UserSummary } from '../types';
+import type {
+  DispatchCandidate,
+  DispatchProposal,
+  DispatchWeights,
+  UserSummary,
+} from '../types';
 import { users } from './data';
 
 export const WEIGHTS: DispatchWeights = { skills: 0.35, load: 0.25, approval: 0.2, hasKey: 0.2 };
@@ -18,9 +23,9 @@ type Profile = {
 };
 
 const PROFILES: Profile[] = [
-  { user: users.mihai, skills: { Contracte: 2, Litigii: 1, 'Baze de date': 2 }, activeTasks: 4, approvalRate: 0.92 },
-  { user: users.ioana, skills: { Redactare: 2, Achiziții: 1 }, activeTasks: 2, approvalRate: 0.88 },
-  { user: users.spider, skills: { 'Analiză documente': 3, Contracte: 2 }, activeTasks: 1, approvalRate: 0.84 },
+  { user: users.mihai, skills: { Contracte: 2, Litigii: 1, 'Baze de date': 2, 'Securitate IT': 1 }, activeTasks: 4, approvalRate: 0.92 },
+  { user: users.ioana, skills: { Redactare: 2, Achiziții: 1, 'Analiză financiară': 1 }, activeTasks: 2, approvalRate: 0.88 },
+  { user: users.spider, skills: { 'Analiză documente': 3, Contracte: 2, 'Analiză financiară': 2 }, activeTasks: 1, approvalRate: 0.84 },
   { user: users.redactor, skills: { Redactare: 3 }, activeTasks: 0, approvalRate: 0.8 },
   { user: users.scrib, skills: { Ședințe: 3 }, activeTasks: 0, approvalRate: 0.9 },
 ];
@@ -84,3 +89,6 @@ export function propose(id: string, task: TaskInput): DispatchProposal {
     status: 'pending',
   };
 }
+
+/** Group members the Dispatcher can choose from (people and agents). */
+export const teamMembers = () => PROFILES.map((p) => p.user);

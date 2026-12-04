@@ -2,7 +2,7 @@
  * SYNTHETIC demo data (spec §18). No real people, companies or contracts.
  * Dates are relative to "now" so overdue / at-risk states stay visible in any demo.
  */
-import type { ChainNode, TaskSummary, UserSummary } from '../types';
+import type { ChainNode, FolderTask, TaskSummary, UserSummary } from '../types';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -213,3 +213,67 @@ export const proposalInputs = [
     },
   },
 ] as const;
+
+/** Initial Dosar of the leader (Ana): synthetic subtasks of the main task, not yet delegated. */
+export const folderSeed: FolderTask[] = [
+  {
+    id: 't-f1',
+    parentId: 't-main',
+    title: 'Calculul penalităților de întârziere',
+    description: 'Penalitățile din contract pentru livrările întârziate în T4.',
+    category: 'Analiză financiară',
+    classification: 'confidential',
+    priority: 'ridicata',
+    deadline: iso(3 * DAY),
+    estimateHours: 3,
+    returned: false,
+  },
+  {
+    id: 't-f2',
+    parentId: 't-main',
+    title: 'Verificarea semnăturii lui Ion Marin',
+    description: 'Confirmă că semnatarul avea mandat la data semnării.',
+    category: 'Contracte',
+    classification: 'confidential',
+    priority: 'normala',
+    deadline: iso(4 * DAY),
+    estimateHours: 2,
+    returned: false,
+  },
+  {
+    id: 't-f3',
+    parentId: 't-main',
+    title: 'Lista furnizorilor alternativi',
+    description: 'Trei furnizori care pot prelua contractul în 30 de zile.',
+    category: 'Achiziții',
+    classification: 'nesecret',
+    priority: 'normala',
+    deadline: iso(5 * DAY),
+    estimateHours: 4,
+    returned: false,
+  },
+  {
+    id: 't-f4',
+    parentId: 't-main',
+    title: 'Draft notificare de reziliere',
+    description: 'Varianta de rezervă, dacă furnizorul nu răspunde.',
+    category: 'Redactare',
+    classification: 'confidential',
+    priority: 'urgenta',
+    deadline: iso(2 * DAY),
+    estimateHours: 2,
+    returned: false,
+  },
+  {
+    id: 't-f5',
+    parentId: null,
+    title: 'Audit acces la memo-ul intern',
+    description: 'Cine a deschis memo-ul în ultimele 30 de zile.',
+    category: 'Securitate IT',
+    classification: 'secret',
+    priority: 'ridicata',
+    deadline: iso(6 * DAY),
+    estimateHours: 3,
+    returned: false,
+  },
+];

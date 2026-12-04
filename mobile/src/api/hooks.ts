@@ -1,11 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, type TaskView } from './client';
+import type { NewTaskInput } from './types';
 
 export const queryKeys = {
   tasks: (view: TaskView) => ['tasks', view] as const,
   task: (id: string) => ['task', id] as const,
   proposals: ['proposals'] as const,
+  folder: ['folder'] as const,
+  parents: ['parents'] as const,
+  me: ['me'] as const,
+  team: ['team'] as const,
+  homeStats: ['homeStats'] as const,
 };
 
 export function useTasks(view: TaskView = 'mine') {
@@ -26,6 +32,49 @@ export function useDecideProposal() {
   return useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: 'approve' | 'reject' }) =>
       decision === 'approve' ? api.approveProposal(id) : api.rejectProposal(id),
-    onSettled: () => qc.invalidateQueries({ queryKey: queryKeys.proposals }),
+    onSettled: () => invalidateDosar(qc),
+  });
+}
+
+/** Everything the Dosar/Aprobări flow touches. */
+function invalidateDosar(qc: ReturnType<typeof useQueryClient>) {
+  for (const key of [queryKeys.proposals, queryKeys.folder, queryKeys.homeStats]) {
+    qc.invalidateQueries({ queryKey: key });
+  }
+}
+
+export function useMe() {
+  return useQuery({ queryKey: queryKeys.me, queryFn: () => api.getMe(), staleTime: Infinity });
+}
+
+export function useTeam() {
+  return useQuery({ queryKey: queryKeys.team, queryFn: () => api.listTeam() });
+}
+
+export function useHomeStats() {
+  return useQuery({ queryKey: queryKeys.homeStats, queryFn: () => api.getHomeStats() });
+}
+
+export function useFolder() {
+  return useQuery({ queryKey: queryKeys.folder, queryFn: () => api.listFolder() });
+}
+
+export function useParentOptions() {
+  return useQuery({ queryKey: queryKeys.parents, queryFn: () => api.listParentOptions() });
+}
+
+export function useCreateFolderTask() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewTaskInput) => api.createFolderTask(input),
+    onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useSendToDispatcher() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (taskIds: string[]) => api.sendToDispatcher(taskIds),
+    onSuccess: () => invalidateDosar(qc),
   });
 }

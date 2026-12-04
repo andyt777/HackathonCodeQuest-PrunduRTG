@@ -109,3 +109,43 @@ export type DispatchProposal = {
   weights: DispatchWeights;
   status: ProposalStatus;
 };
+
+/** Skill catalogue defined by the manager (spec §7, demo values). */
+export const SKILL_CATALOG = [
+  'Contracte',
+  'Litigii',
+  'Achiziții',
+  'Analiză financiară',
+  'Redactare',
+  'Baze de date',
+  'Securitate IT',
+] as const;
+
+/** A task in the leader's Dosar: created but not yet delegated. Title/description are E2E-encrypted (E2). */
+export type FolderTask = {
+  id: string;
+  parentId: string | null;
+  title: string;
+  description: string;
+  category: string;
+  classification: Classification;
+  priority: Priority;
+  deadline: string; // ISO
+  estimateHours: number;
+  /** Came back from Aprobări after the leader rejected the Dispatcher's proposal. */
+  returned: boolean;
+};
+
+export type NewTaskInput = Omit<FolderTask, 'id' | 'returned' | 'estimateHours'>;
+
+/** Parent tasks a new task can be attached to (subtask), with the limits it must respect. */
+export type ParentOption = Pick<TaskSummary, 'id' | 'title' | 'deadline' | 'classification'>;
+
+export type HomeStats = {
+  /** Tasks waiting in the Dosar. */
+  inFolder: number;
+  /** Dispatcher proposals waiting for a decision. */
+  toApprove: number;
+  /** Delegations approved in this session. */
+  delegated: number;
+};
