@@ -22,6 +22,8 @@ import { colors, spacing, typography } from '@/theme';
 /** Height of the spider above the thread's anchor point. */
 const SPIDER = 56;
 const ANCHOR_Y = SPIDER - 8;
+/** Height the hanging deck needs at full size; smaller stages scale the whole scene down. */
+const SCENE_H = ANCHOR_Y + THREAD + CARD_H + 2 * STACK_STEP + 16;
 
 const HINTS = {
   idle: 'Atinge = întoarce · 2× atinge = aprobă · trage jos = respinge',
@@ -47,7 +49,7 @@ export default function ApprovalsScreen() {
   const [hint, setHint] = useState<keyof typeof HINTS>('idle');
   const toast = useToast();
   const { sent } = useLocalSearchParams<{ sent?: string }>();
-  const [layout, setLayout] = useState({ trayY: 0, stageY: 0, width: 0 });
+  const [layout, setLayout] = useState({ trayY: 0, stageY: 0, width: 0, height: 0 });
 
   const queue = (data ?? []).filter((p) => !decided.includes(p.id));
   const top = queue[0];
@@ -96,9 +98,11 @@ export default function ApprovalsScreen() {
 
   // Tray centre relative to the thread anchor, so an approved card can fly into it.
   const chipX = 92 + Math.min(approved.length, 7) * 30 + 12;
+  const scale = layout.height ? Math.min(1, layout.height / SCENE_H) : 1;
+  // Offsets live inside the scaled scene, so screen distances are divided by the scale.
   const trayOffset = {
-    x: chipX - layout.width / 2,
-    y: layout.trayY + 28 - (layout.stageY + ANCHOR_Y),
+    x: (chipX - layout.width / 2) / scale,
+    y: (layout.trayY + 28 - (layout.stageY + ANCHOR_Y * scale)) / scale,
   };
 
   return (
@@ -141,8 +145,8 @@ export default function ApprovalsScreen() {
       <View
         style={styles.stage}
         onLayout={(e: LayoutChangeEvent) => {
-          const { y, width } = e.nativeEvent.layout;
-          setLayout((l) => ({ ...l, stageY: y, width }));
+          const { y, width, height } = e.nativeEvent.layout;
+          setLayout((l) => ({ ...l, stageY: y, width, height }));
         }}>
         {isPending ? (
           <View style={[styles.skeleton, { top: ANCHOR_Y + THREAD }]} />
@@ -162,7 +166,7 @@ export default function ApprovalsScreen() {
             <Button label="Repune propunerile (demo)" variant="secondary" onPress={resetDemo} />
           </View>
         ) : (
-          <>
+          <View style={[styles.scene, { transform: [{ scale }] }]} pointerEvents="box-none">
             {/* cards waiting behind, deepest first */}
             {queue
               .slice(1, 3)
@@ -200,7 +204,7 @@ export default function ApprovalsScreen() {
             <View style={styles.spider} pointerEvents="none">
               <Spider size={SPIDER} mood={hint === 'armed' ? 'worried' : 'idle'} thread />
             </View>
-          </>
+          </View>
         )}
       </View>
 
@@ -278,6 +282,7 @@ const styles = StyleSheet.create({
   },
   chipText: { color: colors.ink, fontSize: 11, fontWeight: '700' },
   stage: { flex: 1, marginTop: spacing.sm },
+  scene: { ...StyleSheet.absoluteFill, transformOrigin: 'top' },
   anchor: { position: 'absolute', left: 0, right: 0, height: 0 },
   spider: { position: 'absolute', top: 0, left: 0, right: 0, alignItems: 'center' },
   behind: {

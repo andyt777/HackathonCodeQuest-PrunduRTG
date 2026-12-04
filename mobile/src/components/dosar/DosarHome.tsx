@@ -18,7 +18,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { Text } from '@/components/ui/Text';
-import { useFolder, useHomeStats, useMe, useSendToDispatcher } from '@/api/hooks';
+import { useActivity, useFolder, useHomeStats, useMe, useSendToDispatcher } from '@/api/hooks';
+import { formatAgo } from '@/lib/labels';
 import { Avatar } from '@/components/Avatar';
 import { useToast } from '@/components/Toast';
 import { Screen } from '@/components/ui/Screen';
@@ -55,6 +56,7 @@ export function DosarHome() {
   const me = useMe().data;
   const folder = useFolder().data ?? [];
   const stats = useHomeStats().data;
+  const activity = useActivity().data ?? [];
   const send = useSendToDispatcher();
   const toast = useToast();
   const reduced = useReducedMotion();
@@ -259,6 +261,21 @@ export function DosarHome() {
                   <Text style={styles.pillButtonText}>Pornește ședința</Text>
                 </Pressable>
               </View>
+              {activity.length > 0 && (
+                <View style={styles.activity}>
+                  <Text style={styles.activityLabel}>Activitate recentă</Text>
+                  {activity.map((a) => (
+                    <View key={a.id} style={styles.activityRow}>
+                      <Avatar user={a.actor} size={28} />
+                      <Text style={styles.activityText} numberOfLines={1}>
+                        <Text style={styles.activityName}>{a.actor.name.split(' ')[0]} </Text>
+                        {a.text}
+                      </Text>
+                      <Text style={styles.activityAgo}>{formatAgo(a.at)}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
             </Animated.View>
 
             <View style={[styles.envelope, { left: envelope.x, top: envelope.y }]} pointerEvents="none">
@@ -342,6 +359,19 @@ const styles = StyleSheet.create({
   tileLabel: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
   folder: { position: 'absolute', zIndex: 2 },
   closedUi: { position: 'absolute', left: 0, right: 0, alignItems: 'center', gap: 14 },
+  activity: { alignSelf: 'stretch', marginHorizontal: 22, marginTop: 14 },
+  activityLabel: { color: colors.textMuted, fontSize: 11.5, fontWeight: '600', marginBottom: 4 },
+  activityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderColor: colors.border,
+  },
+  activityText: { flex: 1, color: colors.silk, fontSize: 12.5 },
+  activityName: { color: colors.text, fontWeight: '700' },
+  activityAgo: { color: colors.textFaint, fontSize: 11 },
   hint: { color: colors.textMuted, fontSize: 12.5 },
   row: { flexDirection: 'row', gap: 10 },
   pillButton: {

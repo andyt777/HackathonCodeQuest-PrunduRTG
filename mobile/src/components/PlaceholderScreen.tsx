@@ -1,6 +1,9 @@
 import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
+import { Spider } from '@/components/mascot/Spider';
+import { Screen } from '@/components/ui/Screen';
+import { Surface } from '@/components/ui/Surface';
 import { Text } from '@/components/ui/Text';
 import { colors, radius, spacing, typography } from '@/theme';
 
@@ -13,32 +16,38 @@ type Props = {
   children?: ReactNode;
 };
 
-/** Temporary screen used by E0 so the whole navigation map from §14.2 is reachable. */
+/** Screen still being built: the spider explains what will be here and in which stage. */
 export function PlaceholderScreen({ title, description, stage, children }: Props) {
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content}>
-      <View style={styles.card}>
-        <Text style={styles.stage}>{stage}</Text>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.description}>{description}</Text>
-      </View>
-      {children}
-    </ScrollView>
+    <Screen noTopInset>
+      <ScrollView contentContainerStyle={styles.content}>
+        <Surface style={styles.card}>
+          <View style={styles.row}>
+            <Spider size={52} mood="thinking" />
+            <View style={styles.badge}>
+              <Text style={styles.stage}>În lucru · {stage}</Text>
+            </View>
+          </View>
+          <Text style={styles.title}>{title}</Text>
+          <Text style={styles.description}>{description}</Text>
+        </Surface>
+        {children}
+      </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.lg, gap: spacing.lg },
-  card: {
-    backgroundColor: colors.card,
-    borderRadius: radius.card,
-    padding: spacing.lg,
-    gap: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+  card: { padding: spacing.lg, gap: spacing.sm },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  badge: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surfaceHigh,
   },
-  stage: { color: colors.gold, fontSize: typography.label, fontWeight: '700', letterSpacing: 1 },
-  title: { color: colors.text, fontSize: typography.title, fontWeight: '700' },
-  description: { color: colors.textMuted, fontSize: typography.body, lineHeight: 20 },
+  stage: { color: colors.textMuted, fontSize: typography.label, fontWeight: '700', letterSpacing: 0.5 },
+  title: { color: colors.text, fontSize: 20, fontWeight: '700', letterSpacing: -0.3 },
+  description: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
 });
