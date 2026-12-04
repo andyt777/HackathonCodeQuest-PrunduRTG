@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
 from app.core.authz import Decision, Resource, authorize
+from app.core import events
 from app.core.config import get_settings
 from app.core.deps import Principal, require
 from app.core.errors import AppError, Conflict
 from app.groups.models import Group, GroupMember
-from app.notifications import service as notifications
 from app.skills import service as skills
 from app.skills.models import Skill
 from app.tasks.models import CLASSIFICATION_RANK, Task, TaskAssignment, TaskKeyEnvelope
@@ -37,12 +37,15 @@ TRANSITIONS: dict[tuple[str, str], str] = {
     **{(s, "anulat"): "task.cancel" for s in ("nou", "acceptat", "in_lucru", "in_revizuire", "refuzat")},
 }
 
-# New status -> notification event (spec §8). Others (start, rework, cancel) notify nobody yet.
-NOTIFIED = {
-    "acceptat": "task.accepted",
-    "refuzat": "task.refused",
-    "in_revizuire": "task.submitted",
-    "finalizat": "task.completed",
+# (from, to) -> event type for the notifications/realtime layer (spec §8, §16).
+STATUS_EVENTS: dict[tuple[str, str], str] = {
+    ("nou", "acceptat"): "task.accepted",
+    ("nou", "refuzat"): "task.refused",
+    ("acceptat", "in_lucru"): "task.started",
+    ("in_lucru", "in_revizuire"): "task.submitted",
+    ("in_revizuire", "finalizat"): "task.approved",
+    ("in_revizuire", "in_lucru"): "task.sent_back",
+    **{(s, "anulat"): "task.cancelled" for s in ("nou", "acceptat", "in_lucru", "in_revizuire", "refuzat")},
 }
 
 STATUS_ERRORS = {
@@ -226,7 +229,7 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
                  "assignee_id": str(assignee_id)},
     )
     if assignee_id != user.id:
-        await notifications.emit(session, "task.assigned", task, user, target_id=assignee_id)
+        await events.emit(session, "task.assigned", task_id=task.id, actor_id=user.id, target_ids=[assignee_id])
     await session.commit()
     return task
 
@@ -269,7 +272,10 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
         resource_type="task", resource_id=sub.id,
         payload={"parent_id": str(parent.id), "assignee_id": str(body.assignee_id)},
     )
-    await notifications.emit(session, "task.assigned", sub, user, target_id=body.assignee_id)
+    await events.emit(
+        session, "task.assigned", task_id=sub.id, actor_id=user.id, target_ids=[body.assignee_id],
+        parent_id=str(parent.id),
+    )
     await session.commit()
     return sub
 
@@ -344,10 +350,15 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
         session, action=action, actor_id=principal.user.id, device_id=principal.device.id,
         resource_type="task", resource_id=task.id, payload={"from": previous, "to": body.status},
     )
-    event = NOTIFIED.get(body.status)
-    if event is not None:
-        # seal_verified becomes True once the action's Ed25519 signature is checked (E7).
-        await notifications.emit(session, event, task, principal.user)
+    delegators = sorted({a.delegated_by for a in mine if a.delegated_by != principal.user.id}, key=str)
+    event_type = STATUS_EVENTS.get((previous, body.status))
+    if event_type:
+        await events.emit(
+            session, event_type, task_id=task.id, actor_id=principal.user.id, target_ids=delegators,
+            **{"from": previous, "to": body.status},
+        )
+    if body.status == "finalizat":
+        await events.emit(session, "task.completed", task_id=task.id, actor_id=principal.user.id)
     if body.status == "anulat":
         await _cascade_cancel(session, task)
     if body.status in FINAL and task.parent_id is not None:
@@ -370,6 +381,7 @@ async def _cascade_cancel(session: AsyncSession, parent: Task) -> None:
             session, action="task.cascade_cancel", actor_type="system", resource_type="task",
             resource_id=child.id, payload={"from": previous, "parent_id": str(parent.id)},
         )
+        await events.emit(session, "task.cancelled", task_id=child.id, cascade_from=str(parent.id))
 
 
 async def _maybe_close_parent(session: AsyncSession, parent_id: uuid.UUID) -> None:
@@ -395,7 +407,7 @@ async def _maybe_close_parent(session: AsyncSession, parent_id: uuid.UUID) -> No
         session, action="task.auto_complete", actor_type="system", resource_type="task",
         resource_id=parent.id, payload={"from": previous, "subtasks_done": done_children},
     )
-    await notifications.emit(session, "task.parent_completed", parent, None)
+    await events.emit(session, "task.parent_completed", task_id=parent.id, subtasks_done=done_children)
 
 
 async def progress(session: AsyncSession, task_id: uuid.UUID) -> tuple[int, int]:
