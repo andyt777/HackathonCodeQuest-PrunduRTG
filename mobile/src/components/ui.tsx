@@ -5,6 +5,18 @@ import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } fro
 
 import { colors, radius, spacing, typography } from '@/theme';
 
+/**
+ * Props for inputs holding confidential text: no autocorrect/suggestions/autofill, so the
+ * keyboard (possibly a cloud-synced third-party one) does not learn or store task content.
+ */
+export const PRIVATE_INPUT: TextInputProps = {
+  autoCorrect: false,
+  spellCheck: false,
+  autoComplete: 'off',
+  importantForAutofill: 'no',
+  textContentType: 'none',
+};
+
 export function Field({ label, error, ...props }: TextInputProps & { label: string; error?: string | null }) {
   return (
     <View style={styles.field}>

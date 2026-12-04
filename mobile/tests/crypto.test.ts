@@ -40,6 +40,7 @@ import {
 
 const subtle = webcrypto.subtle;
 const u8 = (b: ArrayBuffer) => new Uint8Array(b);
+const CTX = { taskId: 't-1', keyVersion: 1, classification: 'secret', creatorId: 'u-maria' };
 
 describe('bytes', () => {
   test('utf8 round-trip matches Node, incl. Romanian diacritics and emoji', () => {
@@ -106,7 +107,7 @@ describe('HKDF and account keys', () => {
 describe('AES-256-GCM', () => {
   test('WebCrypto decrypts what we encrypt (same nonce||ct||tag layout)', async () => {
     const k = newTaskKey();
-    const aad = utf8Encode(taskFieldAad('t-1', 'title', 1));
+    const aad = utf8Encode(taskFieldAad(CTX, 'title'));
     const sealed = seal(k, utf8Encode('Analiza contractelor furnizor X'), aad);
     const key = await subtle.importKey('raw', k, 'AES-GCM', false, ['decrypt']);
     const plain = await subtle.decrypt(
@@ -119,14 +120,16 @@ describe('AES-256-GCM', () => {
 
   test('wrong key, wrong AAD or one flipped bit are all rejected', () => {
     const k = newTaskKey();
-    const sealed = sealText(k, 'secret', taskFieldAad('t-1', 'title', 1));
-    assert.equal(openText(k, sealed, taskFieldAad('t-1', 'title', 1)), 'secret');
-    assert.throws(() => openText(newTaskKey(), sealed, taskFieldAad('t-1', 'title', 1)));
-    assert.throws(() => openText(k, sealed, taskFieldAad('t-2', 'title', 1)), 'moved to another task');
-    assert.throws(() => openText(k, sealed, taskFieldAad('t-1', 'description', 1)), 'swapped field');
+    const sealed = sealText(k, 'secret', taskFieldAad(CTX, 'title'));
+    assert.equal(openText(k, sealed, taskFieldAad(CTX, 'title')), 'secret');
+    assert.throws(() => openText(newTaskKey(), sealed, taskFieldAad(CTX, 'title')));
+    assert.throws(() => openText(k, sealed, taskFieldAad({ ...CTX, taskId: 't-2' }, 'title')), 'moved to another task');
+    assert.throws(() => openText(k, sealed, taskFieldAad(CTX, 'description')), 'swapped field');
+    assert.throws(() => openText(k, sealed, taskFieldAad({ ...CTX, classification: 'nesecret' }, 'title')), 'downgraded classification');
+    assert.throws(() => openText(k, sealed, taskFieldAad({ ...CTX, creatorId: 'u-mallory' }, 'title')), 'forged creator');
     const tampered = sealed.slice();
     tampered[20] ^= 1;
-    assert.throws(() => openText(k, tampered, taskFieldAad('t-1', 'title', 1)));
+    assert.throws(() => openText(k, tampered, taskFieldAad(CTX, 'title')));
   });
 
   test('every encryption uses a fresh nonce', () => {

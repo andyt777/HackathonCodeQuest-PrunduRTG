@@ -13,7 +13,7 @@ from app.audit import service as audit
 from app.core.authz import Resource
 from app.core.db import get_session
 from app.core.deps import Principal, get_principal, require
-from app.core.errors import AppError, Conflict, NotFound
+from app.core.errors import AppError, Conflict
 from app.tasks.models import CLASSIFICATION_RANK, Task, TaskKeyEnvelope
 from app.tasks.schemas import EnvelopeOut, TaskCreate, TaskOut, b64
 
@@ -39,6 +39,18 @@ def _task_out(t: Task, env: TaskKeyEnvelope | None) -> TaskOut:
 
 async def _my_envelope(session: AsyncSession, task: Task, user_id: uuid.UUID) -> TaskKeyEnvelope | None:
     return await session.get(TaskKeyEnvelope, (task.id, user_id, task.key_version))
+
+
+async def _readable_task(
+    session: AsyncSession, principal: Principal, task_id: uuid.UUID
+) -> tuple[Task, TaskKeyEnvelope]:
+    """Returns the task and the caller's envelope, or 403. A missing task also yields 403,
+    so the response does not reveal whether a given task id exists."""
+    task = await session.get(Task, task_id)
+    held = await _my_envelope(session, task, principal.user.id) if task else None
+    await require(session, principal, "task.read", Resource("task", task_id, attrs={"has_key": held is not None}))
+    assert task is not None and held is not None
+    return task, held
 
 
 @router.post("", response_model=TaskOut, status_code=status.HTTP_201_CREATED)
@@ -105,11 +117,7 @@ async def get_task(
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ) -> TaskOut:
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFound("Taskul nu există.")
-    env = await _my_envelope(session, task, principal.user.id)
-    await require(session, principal, "task.read", Resource("task", task.id, attrs={"has_key": env is not None}))
+    task, env = await _readable_task(session, principal, task_id)
     return _task_out(task, env)
 
 
@@ -119,10 +127,5 @@ async def my_envelope(
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ) -> EnvelopeOut:
-    task = await session.get(Task, task_id)
-    if task is None:
-        raise NotFound("Taskul nu există.")
-    env = await _my_envelope(session, task, principal.user.id)
-    await require(session, principal, "task.read", Resource("task", task.id, attrs={"has_key": env is not None}))
-    assert env is not None
+    task, env = await _readable_task(session, principal, task_id)
     return _envelope_out(env)

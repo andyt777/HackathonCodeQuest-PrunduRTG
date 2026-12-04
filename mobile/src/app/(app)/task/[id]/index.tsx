@@ -23,6 +23,7 @@ export default function TaskDetailScreen() {
     if (!identity || !userId || !id) return;
     api<TaskDto>(`/tasks/${id}`)
       .then((t) => {
+        if (t.id !== id) throw new Error('Serverul a răspuns cu alt task decât cel cerut.');
         setRaw(t);
         setTask(decryptTask(t, identity, userId));
       })

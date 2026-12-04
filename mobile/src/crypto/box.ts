@@ -29,9 +29,21 @@ export function openText(key: Uint8Array, sealed: Uint8Array, aad: string): stri
   return utf8Decode(open(key, sealed, utf8Encode(aad)));
 }
 
-/** AAD for an encrypted task field: binds it to the task, the field name and the key version. */
-export function taskFieldAad(taskId: string, field: string, keyVersion: number): string {
-  return `task:${taskId}:${field}:v${keyVersion}`;
+export type TaskAadContext = {
+  taskId: string;
+  keyVersion: number;
+  /** Immutable metadata the server stores in clear: bound here so it cannot be changed undetected. */
+  classification: string;
+  creatorId: string;
+};
+
+/**
+ * AAD for an encrypted task field. Binds the ciphertext to the task, the field name, the key
+ * version, and the clear-text metadata that must not change (classification, creator): if the
+ * server downgrades "secret" to "nesecret" or swaps the creator, decryption fails.
+ */
+export function taskFieldAad(ctx: TaskAadContext, field: string): string {
+  return `task:${ctx.taskId}:${field}:v${ctx.keyVersion}:${ctx.classification}:${ctx.creatorId}`;
 }
 
 export function newTaskKey(): Uint8Array {

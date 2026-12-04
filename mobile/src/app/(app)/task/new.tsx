@@ -6,7 +6,7 @@ import { encryptNewTask, type Classification, type Priority, type TaskDto } from
 import { CLASSIFICATION_LABEL, PRIORITY_LABEL } from '@/account/profile';
 import { api, errorMessage } from '@/api/client';
 import { Button } from '@/components/Button';
-import { Chips, ErrorBanner, Field, LockBadge } from '@/components/ui';
+import { Chips, ErrorBanner, Field, LockBadge, PRIVATE_INPUT } from '@/components/ui';
 import { useSession } from '@/store/session';
 import { colors, spacing, typography } from '@/theme';
 
@@ -56,13 +56,14 @@ export default function NewTaskScreen() {
       <ScrollView style={styles.root} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <LockBadge label="SE CRIPTEAZĂ PE TELEFON · AES-256-GCM" />
         <ErrorBanner message={error} />
-        <Field label="TITLU" value={title} onChangeText={setTitle} maxLength={200} />
+        <Field label="TITLU" value={title} onChangeText={setTitle} maxLength={200} {...PRIVATE_INPUT} />
         <Field
           label="DESCRIERE"
           value={description}
           onChangeText={setDescription}
           multiline
           numberOfLines={5}
+          {...PRIVATE_INPUT}
           style={{ minHeight: 110, textAlignVertical: 'top' }}
         />
         <Text style={styles.label}>CLASIFICARE</Text>

@@ -1,5 +1,7 @@
 """IDOR on tasks: knowing a task id is not enough – you must hold its key envelope."""
 
+import uuid
+
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -25,3 +27,10 @@ async def test_other_user_gets_403_on_someone_elses_task(client: AsyncClient, ow
     async with SessionLocal() as s:
         last = await s.scalar(select(AuditEvent).order_by(AuditEvent.id.desc()).limit(1))
     assert last.action == "task.read" and last.decision == "deny" and last.actor_id is not None
+
+
+async def test_missing_task_looks_the_same_as_a_foreign_one(client: AsyncClient):
+    """No 404 vs 403 difference: the API does not confirm whether a task id exists."""
+    user = await make_user(client)
+    resp = await client.get(f"/tasks/{uuid.uuid4()}", headers=user["headers"])
+    assert resp.status_code == 403

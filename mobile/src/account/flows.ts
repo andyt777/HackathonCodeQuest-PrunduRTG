@@ -92,6 +92,7 @@ export async function loginAccount(
     throw new Error('Parametri de derivare a cheii neașteptați de la server.');
   }
   const salt = fromBase64(pre.salt);
+  if (salt.length !== 16) throw new Error('Salt invalid primit de la server.');
   const { authKey, backupKey } = await deriveAccountKeys(input.password, salt, (f) => onProgress('kdf', f));
   try {
     onProgress('server');
@@ -134,6 +135,7 @@ export function encryptNewTask(identity: Identity, userId: string, input: NewTas
   const id = uuidv4();
   const keyVersion = 1;
   const taskKey = newTaskKey();
+  const aad = { taskId: id, keyVersion, classification: input.classification, creatorId: userId };
   try {
     const env = wrapTaskKey(taskKey, identity, { taskId: id, userId, keyVersion });
     return {
@@ -141,8 +143,8 @@ export function encryptNewTask(identity: Identity, userId: string, input: NewTas
       classification: input.classification,
       priority: input.priority,
       deadline: input.deadline ?? null,
-      title: toBase64(sealText(taskKey, input.title, taskFieldAad(id, 'title', keyVersion))),
-      description: toBase64(sealText(taskKey, input.description, taskFieldAad(id, 'description', keyVersion))),
+      title: toBase64(sealText(taskKey, input.title, taskFieldAad(aad, 'title'))),
+      description: toBase64(sealText(taskKey, input.description, taskFieldAad(aad, 'description'))),
       envelopes: [
         {
           user_id: userId,
@@ -201,15 +203,17 @@ export function decryptTask(task: TaskDto, identity: Identity, userId: string): 
     identity,
     { taskId: task.id, userId, keyVersion: env.key_version },
   );
+  const aad = {
+    taskId: task.id,
+    keyVersion: env.key_version,
+    classification: task.classification,
+    creatorId: task.creator_id,
+  };
   try {
     return {
       ...task,
-      plainTitle: openText(taskKey, fromBase64(task.title), taskFieldAad(task.id, 'title', env.key_version)),
-      plainDescription: openText(
-        taskKey,
-        fromBase64(task.description),
-        taskFieldAad(task.id, 'description', env.key_version),
-      ),
+      plainTitle: openText(taskKey, fromBase64(task.title), taskFieldAad(aad, 'title')),
+      plainDescription: openText(taskKey, fromBase64(task.description), taskFieldAad(aad, 'description')),
     };
   } finally {
     wipe(taskKey);
