@@ -1,0 +1,304 @@
+"""Task use cases: creation (with the key-circle rules), subtasks, state machine, parent auto-close."""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.audit import service as audit
+from app.core.authz import Decision, Resource, authorize
+from app.core.deps import Principal, require
+from app.core.errors import AppError, Conflict
+from app.groups.models import Group, GroupMember
+from app.tasks.models import CLASSIFICATION_RANK, Task, TaskAssignment, TaskKeyEnvelope
+from app.tasks.schemas import EnvelopeIn, StatusChange, SubtaskCreate, TaskCreate
+from app.users.models import User
+
+FINAL = ("finalizat", "anulat")
+ACTIVE_ASSIGNMENT = ("pending", "accepted")
+
+# (from, to) -> authorization action. Anything not listed is an illegal transition.
+TRANSITIONS: dict[tuple[str, str], str] = {
+    ("nou", "acceptat"): "task.accept",
+    ("nou", "refuzat"): "task.refuse",
+    ("acceptat", "in_lucru"): "task.start",
+    ("in_lucru", "in_revizuire"): "task.submit",
+    ("in_revizuire", "finalizat"): "task.approve",
+    ("in_revizuire", "in_lucru"): "task.reject",  # sent back for rework
+    **{(s, "anulat"): "task.cancel" for s in ("nou", "acceptat", "in_lucru", "in_revizuire", "refuzat")},
+}
+
+STATUS_ERRORS = {
+    "refuzat": "Refuzul necesită un motiv.",
+}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+# --- Facts about a task, relative to one user (inputs for authorize) --------------------------
+
+@dataclass
+class TaskFacts:
+    has_key: bool
+    is_creator: bool
+    is_assignee: bool
+    is_assigner: bool
+    is_self_assigned: bool
+    is_group_leader: bool
+
+    def resource(self, task: Task) -> Resource:
+        return Resource(
+            "task",
+            task.id,
+            attrs={
+                "has_key": self.has_key,
+                "is_creator": self.is_creator,
+                "is_assignee": self.is_assignee,
+                "is_self_assigned": self.is_self_assigned,
+                "is_assigner": self.is_assigner,
+                "is_group_leader": self.is_group_leader,
+            },
+        )
+
+
+async def task_facts(session: AsyncSession, task: Task, user_id: uuid.UUID) -> TaskFacts:
+    has_key = await session.get(TaskKeyEnvelope, (task.id, user_id, task.key_version)) is not None
+    active = (
+        await session.scalars(
+            select(TaskAssignment).where(
+                TaskAssignment.task_id == task.id, TaskAssignment.status.in_(ACTIVE_ASSIGNMENT)
+            )
+        )
+    ).all()
+    mine = [a for a in active if a.assignee_user_id == user_id]
+    leader_id = await session.scalar(select(Group.leader_id).where(Group.id == task.group_id)) if task.group_id else None
+    return TaskFacts(
+        has_key=has_key,
+        is_creator=task.creator_id == user_id,
+        is_assignee=bool(mine),
+        is_assigner=any(a.delegated_by == user_id for a in active),
+        # Someone who assigned the work to themself may also close it (no second person involved).
+        is_self_assigned=bool(mine) and all(a.delegated_by == user_id for a in mine),
+        is_group_leader=leader_id == user_id,
+    )
+
+
+async def allowed_actions(session: AsyncSession, task: Task, user: User) -> list[str]:
+    facts = await task_facts(session, task, user.id)
+    resource = facts.resource(task)
+    actions = [
+        target
+        for (src, target), action in TRANSITIONS.items()
+        if src == task.status and authorize(user, action, resource) is Decision.ALLOW
+    ]
+    if (
+        task.status not in FINAL
+        and task.group_id is not None
+        and authorize(user, "task.create_subtask", resource) is Decision.ALLOW
+    ):
+        actions.append("split")
+    return actions
+
+
+# --- Creation ------------------------------------------------------------------------------------
+
+async def _check_envelopes(
+    session: AsyncSession, envelopes: list[EnvelopeIn], required: set[uuid.UUID], classification: str
+) -> None:
+    """The key must be wrapped for EXACTLY the people who need it (minimal circle), version 1,
+    and every one of them must have the clearance for this classification."""
+    if {e.user_id for e in envelopes} != required or len(envelopes) != len(required):
+        raise AppError(
+            422, "invalid_envelopes", "Cheia taskului trebuie împachetată exact pentru creator și executant."
+        )
+    if any(e.key_version != 1 for e in envelopes):
+        raise AppError(422, "invalid_envelopes", "La creare, cheia taskului are versiunea 1.")
+    for uid in required:
+        user = await session.get(User, uid)
+        if user is None or user.status != "active":
+            raise AppError(422, "invalid_recipient", "Un participant nu există sau nu este activ.")
+        if user.ecdh_public_key is None or user.mlkem_public_key is None:
+            raise AppError(422, "invalid_recipient", f"{user.name} nu are încă chei de criptare.")
+        if CLASSIFICATION_RANK[classification] > CLASSIFICATION_RANK[user.clearance]:
+            raise AppError(
+                403, "clearance_insufficient", f"{user.name} nu are clearance pentru nivelul „{classification}”."
+            )
+
+
+def _store_envelopes(session: AsyncSession, task_id: uuid.UUID, envelopes: list[EnvelopeIn], by: uuid.UUID) -> None:
+    for e in envelopes:
+        session.add(
+            TaskKeyEnvelope(
+                task_id=task_id, user_id=e.user_id, key_version=1, ephemeral_pub=e.ephemeral_pub,
+                mlkem_ciphertext=e.mlkem_ciphertext, nonce=e.nonce, ciphertext=e.ciphertext, created_by=by,
+            )
+        )
+
+
+async def _ensure_new_id(session: AsyncSession, task_id: uuid.UUID) -> None:
+    if await session.get(Task, task_id) is not None:
+        raise Conflict("task_exists", "Există deja un task cu acest identificator.")
+
+
+async def create_task(session: AsyncSession, principal: Principal, body: TaskCreate) -> Task:
+    user = principal.user
+    group = await session.get(Group, body.group_id) if body.group_id else None
+    if body.group_id and group is None:
+        raise AppError(422, "invalid_group", "Grupul nu există.")
+    await require(
+        session, principal, "task.create",
+        Resource("task", body.id, attrs={"group_leader_id": group.leader_id if group else None}),
+    )
+    if CLASSIFICATION_RANK[body.classification] > CLASSIFICATION_RANK[user.clearance]:
+        raise AppError(403, "clearance_insufficient", "Nivelul de clasificare depășește clearance-ul tău.")
+    await _ensure_new_id(session, body.id)
+
+    # A group task goes to the group's leader; otherwise the creator keeps it.
+    assignee_id = group.leader_id if group and group.leader_id != user.id else user.id
+    await _check_envelopes(session, body.envelopes, {user.id, assignee_id}, body.classification)
+
+    task = Task(
+        id=body.id, creator_id=user.id, group_id=body.group_id, classification=body.classification,
+        priority=body.priority, deadline=body.deadline, encrypted_title=body.title,
+        encrypted_description=body.description,
+    )
+    session.add(task)
+    await session.flush()
+    _store_envelopes(session, task.id, body.envelopes, user.id)
+    session.add(
+        TaskAssignment(
+            task_id=task.id, assignee_user_id=assignee_id, assignee_group_id=body.group_id, delegated_by=user.id,
+        )
+    )
+    await audit.record(
+        session, action="task.create", actor_id=user.id, device_id=principal.device.id,
+        resource_type="task", resource_id=task.id,
+        payload={"classification": task.classification, "group_id": str(body.group_id) if body.group_id else None,
+                 "assignee_id": str(assignee_id)},
+    )
+    await session.commit()
+    return task
+
+
+async def create_subtask(session: AsyncSession, principal: Principal, parent: Task, body: SubtaskCreate) -> Task:
+    user = principal.user
+    facts = await task_facts(session, parent, user.id)
+    await require(session, principal, "task.create_subtask", facts.resource(parent))
+    if parent.status in FINAL:
+        raise AppError(422, "parent_closed", "Taskul principal este deja închis.")
+    if parent.parent_id is not None:
+        raise AppError(422, "nested_subtask", "Un subtask nu poate fi împărțit mai departe.")
+    if parent.deadline and (body.deadline is None or body.deadline > parent.deadline):
+        raise AppError(422, "deadline_after_parent", "Termenul subtaskului nu poate depăși termenul taskului principal.")
+    if CLASSIFICATION_RANK[body.classification] < CLASSIFICATION_RANK[parent.classification]:
+        raise AppError(422, "classification_below_parent", "Un subtask nu poate avea un nivel mai mic decât taskul principal.")
+    assert parent.group_id is not None
+    if await session.get(GroupMember, (parent.group_id, body.assignee_id)) is None:
+        raise AppError(422, "assignee_not_in_group", "Executantul trebuie să fie membru al grupului.")
+    await _ensure_new_id(session, body.id)
+    await _check_envelopes(session, body.envelopes, {user.id, body.assignee_id}, body.classification)
+
+    sub = Task(
+        id=body.id, parent_id=parent.id, creator_id=user.id, group_id=parent.group_id,
+        classification=body.classification, priority=body.priority, deadline=body.deadline,
+        encrypted_title=body.title, encrypted_description=body.description,
+    )
+    session.add(sub)
+    await session.flush()
+    _store_envelopes(session, sub.id, body.envelopes, user.id)
+    session.add(TaskAssignment(task_id=sub.id, assignee_user_id=body.assignee_id, delegated_by=user.id))
+    await audit.record(
+        session, action="task.create_subtask", actor_id=user.id, device_id=principal.device.id,
+        resource_type="task", resource_id=sub.id,
+        payload={"parent_id": str(parent.id), "assignee_id": str(body.assignee_id)},
+    )
+    await session.commit()
+    return sub
+
+
+# --- State machine -------------------------------------------------------------------------------
+
+async def change_status(session: AsyncSession, principal: Principal, task: Task, body: StatusChange) -> Task:
+    action = TRANSITIONS.get((task.status, body.status))
+    if action is None:
+        raise AppError(
+            409, "invalid_transition", f"Taskul nu poate trece din „{task.status}” în „{body.status}”."
+        )
+    facts = await task_facts(session, task, principal.user.id)
+    await require(session, principal, action, facts.resource(task))
+    if body.status == "refuzat" and body.reason is None:
+        raise AppError(422, "reason_required", STATUS_ERRORS["refuzat"])
+
+    now = _now()
+    mine = (
+        await session.scalars(
+            select(TaskAssignment).where(
+                TaskAssignment.task_id == task.id,
+                TaskAssignment.assignee_user_id == principal.user.id,
+                TaskAssignment.status.in_(ACTIVE_ASSIGNMENT),
+            )
+        )
+    ).all()
+    if body.status == "acceptat":
+        task.accepted_at = now
+        for a in mine:
+            a.status, a.decided_at = "accepted", now
+    elif body.status == "refuzat":
+        for a in mine:
+            a.status, a.decided_at, a.encrypted_refusal_reason = "refused", now, body.reason
+    elif body.status == "in_revizuire" and body.result is not None:
+        task.encrypted_result = body.result
+    elif body.status == "finalizat":
+        task.completed_at = now
+
+    previous = task.status
+    task.status = body.status
+    await audit.record(
+        session, action=action, actor_id=principal.user.id, device_id=principal.device.id,
+        resource_type="task", resource_id=task.id, payload={"from": previous, "to": body.status},
+    )
+    if body.status == "finalizat" and task.parent_id is not None:
+        await _maybe_close_parent(session, task.parent_id)
+    await session.commit()
+    return task
+
+
+async def _maybe_close_parent(session: AsyncSession, parent_id: uuid.UUID) -> None:
+    """Bonus rule (spec §7): when every subtask is finished, the parent closes automatically."""
+    parent = await session.get(Task, parent_id, with_for_update=True)
+    if parent is None or parent.status in FINAL:
+        return
+    await session.flush()
+    open_children = await session.scalar(
+        select(func.count()).select_from(Task).where(
+            Task.parent_id == parent_id, Task.status.not_in(FINAL)
+        )
+    )
+    done_children = await session.scalar(
+        select(func.count()).select_from(Task).where(Task.parent_id == parent_id, Task.status == "finalizat")
+    )
+    if open_children or not done_children:
+        return
+    previous = parent.status
+    parent.status = "finalizat"
+    parent.completed_at = _now()
+    await audit.record(
+        session, action="task.auto_complete", actor_type="system", resource_type="task",
+        resource_id=parent.id, payload={"from": previous, "subtasks_done": done_children},
+    )
+
+
+async def progress(session: AsyncSession, task_id: uuid.UUID) -> tuple[int, int]:
+    rows = (
+        await session.execute(
+            select(Task.status, func.count()).where(Task.parent_id == task_id, Task.status != "anulat")
+            .group_by(Task.status)
+        )
+    ).all()
+    total = sum(n for _, n in rows)
+    done = sum(n for s, n in rows if s == "finalizat")
+    return done, total
