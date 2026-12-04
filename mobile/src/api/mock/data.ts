@@ -88,7 +88,7 @@ export const tasks: TaskSummary[] = [
     parentId: 't-main',
     creatorId: ana.id,
     title: 'Notificare către furnizor privind termenul',
-    status: 'acceptat',
+    status: 'in_revizuire',
     priority: 'normala',
     classification: 'confidential',
     deadline: iso(4 * DAY),
@@ -99,7 +99,7 @@ export const tasks: TaskSummary[] = [
       creator(ana, -DAY),
       delegated(mihai, ana, 'accepted', -DAY + HOUR),
       delegated(ioana, mihai, 'accepted', -20 * HOUR),
-      delegated(redactor, mihai, 'pending', -2 * HOUR),
+      delegated(redactor, mihai, 'accepted', -2 * HOUR),
     ],
   },
   {
@@ -282,3 +282,42 @@ export const folderSeed: FolderTask[] = [
     returned: false,
   },
 ];
+
+/** Decrypted content of the demo tasks (synthetic). Notes are keyed by the delegate's user id. */
+export const taskContent: Record<string, { description: string; notes: Record<string, string> }> = {
+  't-main': {
+    description:
+      'Analiza completă a contractelor cu furnizorul X înainte de reînnoire: valori, termene, penalități și semnatari. Rezultatul merge la conducere.',
+    notes: { [ana.id]: 'Ana, împarte pe echipă. Contractul și anexa 2 sunt atașate; atenție la valoarea din anexă.' },
+  },
+  't-sub-1': {
+    description: 'Compară valoarea din contract (1.200.000 lei) cu cea din anexa 2 (1.800.000 lei) și explică diferența.',
+    notes: {
+      [mihai.id]: 'Mihai, începe cu pagina 3 din anexă. Dacă diferența e reală, cere confirmare de la furnizor.',
+      [spider.id]: 'Spider: extrage valorile și semnatarii din ambele documente, cu citatul exact.',
+    },
+  },
+  't-sub-2': {
+    description: 'Notificare formală către furnizor: termenul de livrare din contract a fost depășit cu 12 zile.',
+    notes: {
+      [mihai.id]: 'Mihai, coordonează tu notificarea; ai contextul din analiză.',
+      [ioana.id]: 'Ioana, verifică formulările juridice și termenul de răspuns.',
+      [redactor.id]: 'Redactor: pregătește un draft formal, ton ferm dar cordial.',
+    },
+  },
+  't-sub-3': {
+    description: 'Mută registrul contractelor în noua bază de date, cu istoricul de versiuni.',
+    notes: { [mihai.id]: 'Mihai, e urgent, din ședința de luni. Până vineri te rog.' },
+  },
+  't-sub-4': {
+    description: 'Listează toți semnatarii din contractele furnizorului X și verifică mandatele lor.',
+    notes: {
+      [mihai.id]: 'Mihai, dă-l mai departe cuiva care are timp.',
+      [ioana.id]: 'Ioana, ai lista din registru; bifează mandatele expirate.',
+    },
+  },
+  't-memo': {
+    description: 'Revizuirea memo-ului intern privind strategia de negociere. Doar pentru cei cu clearance Secret.',
+    notes: {},
+  },
+};

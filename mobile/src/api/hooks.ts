@@ -15,6 +15,7 @@ export const queryKeys = {
   circle: (id: string) => ['circle', id] as const,
   homeStats: ['homeStats'] as const,
   activity: ['activity'] as const,
+  taskDetail: (id: string) => ['taskDetail', id] as const,
 };
 
 export function useTasks(view: TaskView = 'mine') {
@@ -104,5 +105,23 @@ export function useDelegateFolderTask() {
   return useMutation({
     mutationFn: ({ taskId, userId }: { taskId: string; userId: string }) => api.delegateFolderTask(taskId, userId),
     onSuccess: () => invalidateDosar(qc),
+  });
+}
+
+export function useTaskDetail(id: string) {
+  return useQuery({ queryKey: queryKeys.taskDetail(id), queryFn: () => api.getTaskDetail(id) });
+}
+
+/** Accept / refuse / submit / approve / reject: everything that shows tasks is refreshed. */
+export function useTaskAction() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, action, reason }: { id: string; action: Parameters<typeof api.performTaskAction>[1]; reason?: string }) =>
+      api.performTaskAction(id, action, reason),
+    onSuccess: () => {
+      for (const key of [['taskDetail'], ['tasks'], ['task'], ['circle'], queryKeys.activity, queryKeys.teamWeb]) {
+        qc.invalidateQueries({ queryKey: key });
+      }
+    },
   });
 }

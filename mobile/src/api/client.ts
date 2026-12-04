@@ -10,7 +10,10 @@ import type {
   HomeStats,
   NewTaskInput,
   ParentOption,
+  TaskAction,
+  TaskActionResult,
   TaskCircle,
+  TaskDetail,
   TaskSummary,
   TeamWeb,
   UserSummary,
@@ -27,6 +30,10 @@ export interface ApiClient {
   listTeam(): Promise<UserSummary[]>;
   listTasks(view?: TaskView): Promise<TaskSummary[]>;
   getTask(id: string): Promise<TaskSummary>;
+  /** Full detail: decrypted content, chain, circle, subtasks and the actions the viewer may take. */
+  getTaskDetail(id: string): Promise<TaskDetail>;
+  /** Accept / refuse (reason required) / submit / approve / reject. Approving the last subtask closes the parent. */
+  performTaskAction(id: string, action: Exclude<TaskAction, 'delegate' | 'split'>, reason?: string): Promise<TaskActionResult>;
   /** Dispatcher proposals waiting for the leader (Aprobări). */
   listProposals(): Promise<DispatchProposal[]>;
   /** Approving a proposal = delegating the task to the proposed person (signed, biometric in E7). */

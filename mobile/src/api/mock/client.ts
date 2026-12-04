@@ -1,7 +1,17 @@
 import type { ApiClient } from '../client';
 import { ApiError } from '../errors';
-import type { ActivityItem, DispatchProposal, FolderTask, TaskCircle, UserSummary, WebEdge, WebNode } from '../types';
-import { folderSeed, proposalInputs, tasks, users } from './data';
+import type {
+  ActivityItem,
+  DispatchProposal,
+  FolderTask,
+  TaskAction,
+  TaskCircle,
+  TaskSummary,
+  UserSummary,
+  WebEdge,
+  WebNode,
+} from '../types';
+import { folderSeed, proposalInputs, taskContent, tasks, users } from './data';
 import { profileOf, propose, teamMembers } from './dispatcher';
 
 /** Simulated network latency, so loading states (skeletons) are exercised. */
@@ -53,6 +63,82 @@ function setStatus(id: string, status: DispatchProposal['status']) {
   if (!p) throw new ApiError('Propunerea nu mai există.', 404);
   if (p.status !== 'pending') throw new ApiError('Propunerea a fost deja decisă.', 409);
   p.status = status;
+}
+
+/** Subtask progress and circle size are always computed, never stored. */
+function withSubtasks(t: TaskSummary): TaskSummary {
+  const subs = tasks.filter((x) => x.parentId === t.id);
+  return {
+    ...t,
+    circleSize: circleOf(t).keyHolders.length,
+    subtasks: { total: subs.length, done: subs.filter((x) => x.status === 'finalizat').length },
+  };
+}
+
+function circleOf(t: TaskSummary): TaskCircle {
+  const active = t.chain.filter((n) => n.status !== 'refused' && n.status !== 'withdrawn');
+  const closed = t.status === 'finalizat';
+  let keyHolders = active.map((n) => n.user.id);
+  let formerHolders: string[] = [];
+  if (closed) {
+    // Rekey on completion: only the creator, the group leader and the final executors keep access.
+    const delegators = new Set(active.map((n) => n.delegatedById));
+    const finals = active.filter((n) => n.delegatedById && !delegators.has(n.user.id)).map((n) => n.user.id);
+    const keep = new Set([t.creatorId, users.ana.id, ...finals]);
+    formerHolders = keyHolders.filter((id) => !keep.has(id));
+    keyHolders = keyHolders.filter((id) => keep.has(id));
+  }
+  return {
+    taskId: t.id,
+    classification: t.classification,
+    keyVersion: t.keyVersion,
+    keyHolders,
+    formerHolders,
+    chain: t.chain,
+    delegationCount: t.delegationCount,
+    delegationLimit: t.delegationLimit,
+    closed,
+  };
+}
+
+/** The server-side authorize(): which actions the current user may take on this task. */
+function allowedActions(t: TaskSummary): TaskAction[] {
+  const me = currentUser();
+  const mine = [...t.chain].reverse().find((n) => n.user.id === me.id);
+  const live = t.chain.filter((n) => n.status !== 'refused' && n.status !== 'withdrawn');
+  const delegatedOn = live.some((n) => n.delegatedById === me.id);
+  const done = t.status === 'finalizat' || t.status === 'anulat';
+  const out: TaskAction[] = [];
+  if (mine?.status === 'pending') out.push('accept', 'refuse');
+  if (mine?.status === 'accepted' && !delegatedOn && (t.status === 'acceptat' || t.status === 'in_lucru' || t.status === 'nou')) {
+    out.push('submit');
+  }
+  if (t.status === 'in_revizuire' && (delegatedOn || me.role === 'leader' || t.creatorId === me.id)) {
+    out.push('approve', 'reject');
+  }
+  const holds = live.some((n) => n.user.id === me.id && (n.status === 'accepted' || n.status === 'creator'));
+  // No delegating while the result waits for approval.
+  if (!done && t.status !== 'in_revizuire' && holds && t.delegationCount < t.delegationLimit) out.push('delegate');
+  if (!done && me.role === 'leader' && t.parentId === null && holds) out.push('split');
+  return out;
+}
+
+/** Fake, deterministic "ciphertext" for the server view (E2 replaces it with real AES-256-GCM). */
+function seal(text: string, salt: string, extra = 16) {
+  let h = 2166136261;
+  for (const c of salt) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length + extra; i++) {
+    h = Math.imul(h ^ (text.charCodeAt(i % Math.max(text.length, 1)) + i), 16777619);
+    bytes.push((h >>> 8) & 0xff);
+  }
+  const b64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += b64[(n >> 18) & 63] + b64[(n >> 12) & 63] + b64[(n >> 6) & 63] + b64[n & 63];
+  }
+  return out;
 }
 
 export const mockClient: ApiClient = {
@@ -137,30 +223,66 @@ export const mockClient: ApiClient = {
   async getTaskCircle(taskId) {
     const t = tasks.find((x) => x.id === taskId);
     if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
-    const active = t.chain.filter((n) => n.status !== 'refused' && n.status !== 'withdrawn');
-    const closed = t.status === 'finalizat';
-    let keyHolders = active.map((n) => n.user.id);
-    let formerHolders: string[] = [];
-    if (closed) {
-      // Rekey on completion: only the creator, the group leader and the final executors keep access.
-      const delegators = new Set(active.map((n) => n.delegatedById));
-      const finals = active.filter((n) => n.delegatedById && !delegators.has(n.user.id)).map((n) => n.user.id);
-      const keep = new Set([t.creatorId, users.ana.id, ...finals]);
-      formerHolders = keyHolders.filter((id) => !keep.has(id));
-      keyHolders = keyHolders.filter((id) => keep.has(id));
+    return delay(structuredClone(circleOf(t)));
+  },
+
+  async getTaskDetail(id) {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    const content = taskContent[id] ?? { description: '', notes: {} };
+    return delay(
+      structuredClone({
+        task: withSubtasks(t),
+        description: content.description,
+        handoffNotes: content.notes,
+        subtasks: tasks.filter((x) => x.parentId === id).map(withSubtasks),
+        circle: circleOf(t),
+        sealed: {
+          algorithm: 'AES-256-GCM · chei P-256 + ML-KEM-768',
+          keyVersion: t.keyVersion,
+          nonce: seal(id, 'nonce' + t.keyVersion, 12 - id.length).slice(0, 16),
+          title: seal(t.title, id + t.keyVersion),
+          description: seal(content.description, id + 'd' + t.keyVersion),
+          simulated: true,
+        },
+        actions: allowedActions(t),
+      }),
+    );
+  },
+
+  async performTaskAction(id, action, reason) {
+    const t = tasks.find((x) => x.id === id);
+    if (!t) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
+    if (!allowedActions(t).includes(action)) throw new ApiError('Nu ai dreptul la această acțiune acum.', 403);
+    const me = currentUser();
+    const mine = [...t.chain].reverse().find((n) => n.user.id === me.id);
+    switch (action) {
+      case 'accept':
+        mine!.status = 'accepted';
+        if (t.status === 'nou') t.status = 'acceptat';
+        return delay({ message: 'Ai acceptat taskul · ai primit cheia' });
+      case 'refuse':
+        if (!reason?.trim()) throw new ApiError('Refuzul cere un motiv.', 422);
+        mine!.status = 'refused';
+        return delay({ message: 'Ai refuzat taskul · s-a întors la cel care l-a delegat' });
+      case 'submit':
+        t.status = 'in_revizuire';
+        return delay({ message: 'Trimis la revizuire' });
+      case 'reject':
+        t.status = 'in_lucru';
+        return delay({ message: 'Respins · taskul s-a întors în lucru' });
+      case 'approve': {
+        t.status = 'finalizat';
+        t.keyVersion += 1; // închiderea cercului: cheie nouă doar pentru cine mai are nevoie
+        const parent = tasks.find((x) => x.id === t.parentId);
+        if (parent && tasks.filter((x) => x.parentId === parent.id).every((x) => x.status === 'finalizat')) {
+          parent.status = 'finalizat';
+          parent.keyVersion += 1;
+          return delay({ message: 'Aprobat · cercul s-a închis', parentClosed: { id: parent.id, title: parent.title } });
+        }
+        return delay({ message: 'Aprobat · cercul s-a închis' });
+      }
     }
-    const circle: TaskCircle = {
-      taskId,
-      classification: t.classification,
-      keyVersion: t.keyVersion,
-      keyHolders,
-      formerHolders,
-      chain: t.chain,
-      delegationCount: t.delegationCount,
-      delegationLimit: t.delegationLimit,
-      closed,
-    };
-    return delay(structuredClone(circle));
   },
 
   async delegateFolderTask(taskId, userId) {
@@ -239,13 +361,13 @@ export const mockClient: ApiClient = {
           return t.status !== 'finalizat' && new Date(t.deadline).getTime() < now;
       }
     });
-    return delay(structuredClone(filtered));
+    return delay(structuredClone(filtered.map(withSubtasks)));
   },
 
   async getTask(id) {
     const task = tasks.find((t) => t.id === id);
     if (!task) throw new ApiError('Taskul nu există sau nu ai acces la el.', 404);
-    return delay(structuredClone(task));
+    return delay(structuredClone(withSubtasks(task)));
   },
 
   async listProposals() {
