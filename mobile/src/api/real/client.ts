@@ -265,9 +265,43 @@ async function delegateTo(task: TaskDto, userId: string, proposalId?: string): P
   delegatedThisSession += 1;
 }
 
-/** Closing the circle right after completion, if this phone is allowed to (creator/leader/delegator). */
+/**
+ * Never trust the server alone with a key-moving decision: an automatic proposal is carried out
+ * only for a non-secret task and a candidate this phone already knows as an active member of the
+ * task's group (or of a group the user leads) with enough clearance. Otherwise it is shown for a
+ * manual decision.
+ */
+async function autoIsSafe(task: TaskDto, candidateId: string): Promise<boolean> {
+  if (task.classification === 'secret') return false;
+  const { userId } = me();
+  const gs = await groups();
+  const pool = task.group_id ? gs.filter((g) => g.id === task.group_id) : gs.filter((g) => g.leader_id === userId);
+  const member = pool.flatMap((g) => g.members).find((m) => m.user_id === candidateId);
+  const rank = { nesecret: 0, confidential: 1, secret: 2 } as const;
+  return !!member && member.status === 'active' && rank[member.clearance] >= rank[task.classification];
+}
+
+/** Who may keep the key after completion, computed on the phone from what it already knows. */
+async function localKeepSet(task: TaskDto): Promise<Set<string>> {
+  const keep = new Set<string>([task.creator_id]);
+  const leader = (await groups()).find((g) => g.id === task.group_id)?.leader_id;
+  if (leader) keep.add(leader);
+  const dir = await directory();
+  for (const a of task.assignments) {
+    if (a.status === 'accepted' && dir.get(a.assignee_id)?.type === 'human') keep.add(a.assignee_id);
+  }
+  return keep;
+}
+
+/** Closing the circle right after completion, if this phone is allowed to (creator/leader). */
 async function closeCircle(task: TaskDto): Promise<boolean> {
   if (!task.allowed_actions.includes('rekey') || !task.rekey_recipients) return false;
+  // The server may narrow the circle (e.g. someone lost clearance) but never widen it.
+  const allowed = await localKeepSet(task);
+  const intruder = task.rekey_recipients.find((u) => !allowed.has(u));
+  if (intruder) {
+    throw new ApiError('Serverul a cerut cheia nouă pentru cineva din afara cercului. Operația a fost oprită.', 409);
+  }
   const { identity, userId } = me();
   const keep = await Promise.all(
     task.rekey_recipients.map((u) => (u === userId ? selfRecipient(identity, userId) : fetchRecipient(u))),
@@ -438,8 +472,9 @@ export const realClient: ApiClient = {
     const out: DispatchProposal[] = [];
     for (const p of rows) {
       const task = await apiFetch<TaskDto>(`/tasks/${p.task_id}`);
-      if (p.auto && p.ranking.best) {
-        // Automatic mode: the Dispatcher decided; this phone (which holds the key) carries it out.
+      if (p.auto && p.ranking.best && (await autoIsSafe(task, p.ranking.best.user.id))) {
+        // Automatic mode: the Dispatcher decided; this phone (which holds the key) carries it out –
+        // but only after checking locally what a compromised server could fake (see autoIsSafe).
         await delegateTo(task, p.ranking.best.user.id, p.id);
         emit(`Dispecerul a atribuit taskul lui ${p.ranking.best.user.name.split(' ')[0]}`, task.id);
         continue;
