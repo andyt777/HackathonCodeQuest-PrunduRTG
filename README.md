@@ -5,8 +5,6 @@
 
 Fiecare task e criptat pe telefon (AES-256-GCM, schimb de chei hibrid post-cuantic P-256 + ML-KEM-768). REȚEAUA **arată** cine are cheia unui task, **recomandă** delegări care nu extind acest cerc și **îl închide** automat când munca se termină.
 
-Decizii de implementare: [`docs/DECIZII.md`](./docs/DECIZII.md)
-
 ## Arhitectură
 
 ```
@@ -79,7 +77,7 @@ Serviciul `backup` face `pg_dump` la fiecare `BACKUP_INTERVAL_MIN` minute în `.
 backend/    API FastAPI (app/<modul>), migrări Alembic, teste
 mobile/     aplicația Expo (src/app = ecrane, src/components, src/store …)
 scripts/    backup.sh, restore.sh (+ tunnel, demo-reset, seed-keys în etapele următoare)
-docs/       DECIZII.md (+ ARHITECTURA, SECURITATE, DEMO, PREZENTARE)
+docs/       documentație (ARHITECTURA, SECURITATE, DEMO în etapele următoare)
 backups/    dump-uri PostgreSQL (ignorate de git)
 demo-data/  documente și înregistrări sintetice (etapele E8–E12)
 ```

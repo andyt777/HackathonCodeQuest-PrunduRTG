@@ -20,6 +20,7 @@ web-build/
 
 # Private files (kept locally, never pushed): presentation notes and the implementation spec
 docs/etape/
+docs/DECIZII.md
 RETEAUA_CLAUDE_CODE*.md
 
 # Runtime data
