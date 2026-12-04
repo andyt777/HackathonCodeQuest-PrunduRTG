@@ -10,6 +10,7 @@ import { execSync } from 'node:child_process';
 import { test } from 'node:test';
 
 import {
+  buildRekey,
   decryptTask,
   encryptNewTask,
   encryptTaskNote,
@@ -20,6 +21,7 @@ import {
   type AuthResult,
   type PublicKeysDto,
   type TaskDto,
+  wrapForRecipients,
 } from '../src/account/flows.ts';
 import { ApiError, createHttp } from '../src/api/http.ts';
 import { fingerprint } from '../src/crypto/index.ts';
@@ -119,4 +121,57 @@ test('manager → leader → member: group task, subtask, encrypted result, pare
   const closed = await http<TaskDto>(`/tasks/${parent.id}`, { token: maria.token });
   assert.equal(closed.status, 'finalizat');
   assert.deepEqual(closed.progress, { done: 1, total: 1 });
+});
+
+test('delegation chain with real keys, handoff note, then the circle closes (rekey)', { skip: !API }, async () => {
+  const maria = await newUser('Maria', 'manager');
+  const ana = await newUser('Ana');
+  const mihai = await newUser('Mihai');
+  const ioana = await newUser('Ioana');
+  const group = await http<{ id: string }>('/groups', {
+    method: 'POST', token: maria.token,
+    body: { name: `Juridic ${Date.now()}`, leader_id: ana.id, member_ids: [mihai.id, ioana.id] },
+  });
+  const created = encryptNewTask(maria.id, [selfRecipient(maria.identity, maria.id), await keysOf(maria, ana.id)], {
+    title: 'Notificare către furnizor', description: 'Termen 15.01.2027', classification: 'confidential', priority: 'normala',
+  });
+  let task = await http<TaskDto>('/tasks', { method: 'POST', token: maria.token, body: { ...created, group_id: group.id } });
+
+  // Ana → Mihai: Ana wraps the EXISTING task key for Mihai on her phone.
+  task = await http<TaskDto>(`/tasks/${task.id}`, { token: ana.token });
+  await http(`/tasks/${task.id}/delegate`, {
+    method: 'POST', token: ana.token,
+    body: { to_user_id: mihai.id, envelopes: wrapForRecipients(task, ana.identity, ana.id, [await keysOf(ana, mihai.id)]) },
+  });
+  // Mihai accepts and passes it on to Ioana with an encrypted handoff note.
+  let mv = await http<TaskDto>(`/tasks/${task.id}/status`, { method: 'PATCH', token: mihai.token, body: { status: 'acceptat' } });
+  const note = encryptTaskNote(mv, mihai.identity, mihai.id, 'handoff_note', 'Verifică anexa 2, pagina 3.');
+  await http(`/tasks/${task.id}/delegate`, {
+    method: 'POST', token: mihai.token,
+    body: { to_user_id: ioana.id, envelopes: wrapForRecipients(mv, mihai.identity, mihai.id, [await keysOf(mihai, ioana.id)]), handoff_note: note },
+  });
+
+  let iv = await http<TaskDto>(`/tasks/${task.id}`, { token: ioana.token });
+  const plain = decryptTask(iv, ioana.identity, ioana.id);
+  assert.equal(plain.plainTitle, 'Notificare către furnizor');
+  assert.ok(Object.values(plain.plainHandoffs).includes('Verifică anexa 2, pagina 3.'));
+  assert.equal(iv.delegation_count, 2);
+
+  for (const status of ['acceptat', 'in_lucru', 'in_revizuire']) {
+    iv = await http<TaskDto>(`/tasks/${task.id}/status`, { method: 'PATCH', token: ioana.token, body: { status } });
+  }
+  await http(`/tasks/${task.id}/status`, { method: 'PATCH', token: mihai.token, body: { status: 'finalizat' } });
+
+  // Ana closes the circle: new key only for Maria, Ana and Ioana. Mihai (intermediary) is cut off.
+  const av = await http<TaskDto>(`/tasks/${task.id}`, { token: ana.token });
+  assert.ok(av.allowed_actions.includes('rekey'));
+  const keep = await Promise.all(av.rekey_recipients!.map((u) => (u === ana.id ? selfRecipient(ana.identity, ana.id) : keysOf(ana, u))));
+  const closed = await http<TaskDto>(`/tasks/${task.id}/rekey`, { method: 'POST', token: ana.token, body: buildRekey(av, ana.identity, ana.id, keep) });
+  assert.equal(closed.key_version, 2);
+  assert.ok(closed.former_holders.includes(mihai.id));
+
+  await assert.rejects(http(`/tasks/${task.id}`, { token: mihai.token }), (e: unknown) => e instanceof ApiError && e.status === 403);
+  const after = await http<TaskDto>(`/tasks/${task.id}`, { token: ioana.token });
+  assert.equal(decryptTask(after, ioana.identity, ioana.id).plainTitle, 'Notificare către furnizor', 'readable with the NEW key');
+  assert.equal(after.my_envelope!.key_version, 2);
 });

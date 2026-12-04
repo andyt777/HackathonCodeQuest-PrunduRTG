@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     rate_limit_auth: str = "5/minute"
     rate_limit_enabled: bool = True
 
+    # --- Delegation / Dispatcher (E4) ----------------------------------------
+    max_delegations: int = Field(default=3, ge=1)
+    auto_assign_margin: float = Field(default=0.15, ge=0, le=1)
+    dispatch_w_skill: float = 0.35
+    dispatch_w_load: float = 0.25
+    dispatch_w_approval: float = 0.20
+    dispatch_w_key: float = 0.20
+
     # --- AI (Gemini) ---------------------------------------------------------
     # Without a key the AI adapter serves only cached results (demo fallback).
     gemini_api_key: SecretStr | None = None

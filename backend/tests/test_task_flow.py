@@ -85,7 +85,7 @@ async def test_full_flow_subtasks_close_parent_automatically(client: AsyncClient
 
     for sub, worker in ((s1, team["mihai"]), (s2, team["ioana"])):
         mine = (await client.get(f"/tasks/{sub['id']}", headers=worker["headers"])).json()
-        assert mine["allowed_actions"] == ["acceptat", "refuzat"]
+        assert mine["allowed_actions"] == ["acceptat", "refuzat", "delegate"]  # members may delegate (spec §6)
         await move(client, worker, sub, "acceptat")
         await move(client, worker, sub, "in_lucru")
         await move(client, worker, sub, "in_revizuire", result=encrypted_note())

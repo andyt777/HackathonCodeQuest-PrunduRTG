@@ -1,7 +1,7 @@
 """notifications: stored per recipient, with read state
 
-Revision ID: 0006_notifications
-Revises: 0005_meetings
+Revision ID: 0007_notifications
+Revises: 0006_delegation_skills_dispatch
 Create Date: 2026-12-04
 
 Privileges for the restricted app role come from the default privileges set in 0002.
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0006_notifications"
-down_revision: str | None = "0005_meetings"
+revision: str = "0007_notifications"
+down_revision: str | None = "0006_delegation_skills_dispatch"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

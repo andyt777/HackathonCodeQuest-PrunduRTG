@@ -58,6 +58,14 @@ class Task(Base):
     key_version: Mapped[int] = mapped_column(Integer, default=1)
     is_canary: Mapped[bool] = mapped_column(Boolean, default=False)
     source: Mapped[str] = mapped_column(String(12), default="manual")
+    # Skill category of the work (spec §7 "Competențe"); drives the Dispatcher and skill evidence.
+    category_skill_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("skills.id", ondelete="SET NULL"))
+    # Times the result was sent back for rework: 0 at approval = "approved first time".
+    rework_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Set once the circle was closed (rekey after completion, spec §5).
+    circle_closed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Came back to the leader's Dosar after a Dispatcher proposal was rejected.
+    returned: Mapped[bool] = mapped_column(Boolean, default=False)
 
     # Ciphertext only.
     encrypted_title: Mapped[bytes] = mapped_column(LargeBinary)
@@ -89,7 +97,8 @@ class TaskKeyEnvelope(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-ASSIGNMENT_STATUSES = ("pending", "accepted", "refused", "withdrawn")
+# delegated: the assignee passed the task on (stays in the chain, no longer executes it).
+ASSIGNMENT_STATUSES = ("pending", "accepted", "refused", "withdrawn", "delegated")
 
 
 class TaskAssignment(Base):
@@ -99,7 +108,8 @@ class TaskAssignment(Base):
     __tablename__ = "task_assignments"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending', 'accepted', 'refused', 'withdrawn')", name="ck_task_assignments_status"
+            "status IN ('pending', 'accepted', 'refused', 'withdrawn', 'delegated')",
+            name="ck_task_assignments_status",
         ),
     )
 
@@ -113,5 +123,8 @@ class TaskAssignment(Base):
     # Refusal reason, encrypted on the phone with the task key (the server cannot read it).
     encrypted_refusal_reason: Mapped[bytes | None] = mapped_column(LargeBinary)
     status: Mapped[str] = mapped_column(String(10), default="pending")
+    # All assignments created by ONE delegation share a batch id (NULL for the initial assignment
+    # at creation). The counter is given back only when the whole batch is withdrawn.
+    delegation_batch: Mapped[uuid.UUID | None] = mapped_column(Uuid, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

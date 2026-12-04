@@ -197,9 +197,10 @@ export type AssignmentDto = {
   assignee_type: string;
   group_id: string | null;
   delegated_by: string;
-  status: 'pending' | 'accepted' | 'refused' | 'withdrawn';
+  status: 'pending' | 'accepted' | 'refused' | 'withdrawn' | 'delegated';
   created_at: string;
   refusal_reason: string | null;
+  handoff_note: string | null;
 };
 
 export type SubtaskSummaryDto = {
@@ -233,6 +234,11 @@ export type TaskDto = {
   progress: { done: number; total: number };
   key_holders: string[];
   former_holders: string[];
+  circle_closed: boolean;
+  rekey_recipients: string[] | null;
+  category: string | null;
+  delegation_limit: number;
+  returned: boolean;
   allowed_actions: string[];
   subtasks: SubtaskSummaryDto[] | null;
 };
@@ -243,9 +249,11 @@ export type DecryptedTask = TaskDto & {
   plainResult: string | null;
   /** assignment id -> decrypted refusal reason */
   plainRefusals: Record<string, string>;
+  /** assignment id -> decrypted handoff note */
+  plainHandoffs: Record<string, string>;
 };
 
-type NoteField = 'title' | 'description' | 'result' | 'refusal_reason';
+type NoteField = 'title' | 'description' | 'result' | 'refusal_reason' | 'handoff_note';
 
 function aadFor(task: TaskDto, keyVersion: number) {
   return { taskId: task.id, keyVersion, classification: task.classification, creatorId: task.creator_id };
@@ -284,12 +292,20 @@ export function decryptTask(task: TaskDto, identity: Identity, userId: string): 
   const open = (field: NoteField, sealed: string) => openText(taskKey, fromBase64(sealed), taskFieldAad(aad, field));
   try {
     const plainRefusals: Record<string, string> = {};
+    const plainHandoffs: Record<string, string> = {};
     for (const a of task.assignments ?? []) {
       if (a.refusal_reason) {
         try {
           plainRefusals[a.id] = open('refusal_reason', a.refusal_reason);
         } catch {
           plainRefusals[a.id] = '(motiv indescifrabil)';
+        }
+      }
+      if (a.handoff_note) {
+        try {
+          plainHandoffs[a.id] = open('handoff_note', a.handoff_note);
+        } catch {
+          plainHandoffs[a.id] = '(notă indescifrabilă)';
         }
       }
     }
@@ -299,6 +315,43 @@ export function decryptTask(task: TaskDto, identity: Identity, userId: string): 
       plainDescription: open('description', task.description),
       plainResult: task.result ? open('result', task.result) : null,
       plainRefusals,
+      plainHandoffs,
+    };
+  } finally {
+    wipe(taskKey);
+  }
+}
+
+/**
+ * Delegation: the delegator unwraps the task key from their own envelope and wraps it for the
+ * new recipients (current key version). Nothing in clear leaves the phone.
+ */
+export function wrapForRecipients(task: TaskDto, identity: Identity, userId: string, recipients: Recipient[]) {
+  const taskKey = unwrapMyTaskKey(task, identity, userId);
+  try {
+    return recipients.map((r) => envelopeDto(taskKey, r, task.id, task.key_version));
+  } finally {
+    wipe(taskKey);
+  }
+}
+
+/**
+ * Closing the circle (spec §5): decrypt with the current key, re-encrypt everything with a NEW
+ * key (version + 1) and wrap it only for the people who keep access. Former holders still have
+ * the old key, but the server now stores only content encrypted with the new one.
+ */
+export function buildRekey(task: TaskDto, identity: Identity, userId: string, keep: Recipient[]) {
+  const plain = decryptTask(task, identity, userId);
+  const keyVersion = task.key_version + 1;
+  const taskKey = newTaskKey();
+  const aad = { taskId: task.id, keyVersion, classification: task.classification, creatorId: task.creator_id };
+  try {
+    return {
+      key_version: keyVersion,
+      title: toBase64(sealText(taskKey, plain.plainTitle, taskFieldAad(aad, 'title'))),
+      description: toBase64(sealText(taskKey, plain.plainDescription, taskFieldAad(aad, 'description'))),
+      result: plain.plainResult === null ? null : toBase64(sealText(taskKey, plain.plainResult, taskFieldAad(aad, 'result'))),
+      envelopes: keep.map((r) => envelopeDto(taskKey, r, task.id, keyVersion)),
     };
   } finally {
     wipe(taskKey);

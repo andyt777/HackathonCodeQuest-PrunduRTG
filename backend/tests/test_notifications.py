@@ -269,3 +269,27 @@ async def test_own_task_notifies_nobody(client: AsyncClient):
     resp = await client.post("/tasks", json=task_body(solo["user_id"]), headers=solo["headers"])
     assert resp.status_code == 201, resp.text
     assert await inbox(client, solo) == []
+
+
+async def test_delegation_chain_each_link_gets_its_own_message(client: AsyncClient):
+    """Maria → Ana → Mihai: on completion each link hears it in their own words (spec §8)."""
+    from tests.test_delegation import delegate
+
+    team = await named_team(client)
+    task = await create_group_task(client, team)
+    task = await delegate(client, team["ana"], task, team["mihai"])
+    assigned = [n for n in await inbox(client, team["mihai"]) if n["type"] == "task.assigned"]
+    assert [n["body"] for n in assigned] == ["Ai primit un task nou de la Ana"]
+
+    for status in ("acceptat", "in_lucru", "in_revizuire"):
+        await move(client, team["mihai"], task, status)
+    await move(client, team["ana"], task, "finalizat")
+
+    def done(user_rows):
+        return [(n["type"], n["body"]) for n in user_rows if n["type"] in ("task.approved", "task.completed")]
+
+    assert done(await inbox(client, team["mihai"])) == [("task.approved", "Taskul tău a fost aprobat de Ana")]
+    assert done(await inbox(client, team["ana"])) == [("task.completed", "Taskul delegat de tine lui Mihai e finalizat")]
+    assert done(await inbox(client, team["maria"])) == [("task.completed", "Taskul delegat de tine lui Ana e finalizat")]
+    maria_copy = next(n for n in await inbox(client, team["maria"]) if n["type"] == "task.completed")
+    assert {r["user"]["name"] for r in maria_copy["receipts"]} == {"Ana Popescu", "Mihai Ionescu"}

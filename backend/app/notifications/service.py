@@ -26,8 +26,11 @@ from app.realtime.outbox import close_device_after_commit, publish_after_commit
 from app.tasks.models import Task, TaskAssignment
 from app.users.models import User
 
-# Assignments that are part of the delegation chain (refused / withdrawn ones are not).
+# Assignments of people who currently hold the work.
 LIVE = ("pending", "accepted")
+# Assignments that are part of the delegation chain: also those passed on further down
+# ("delegated"); refused / withdrawn ones are not.
+CHAIN = ("pending", "accepted", "delegated")
 # Statuses in which the executor still has to act before the deadline.
 WORKING = ("nou", "acceptat", "in_lucru")
 # WebSocket close code for an authentication failure (4000-4999 are application codes).
@@ -85,7 +88,7 @@ async def _leader(session: AsyncSession, task: Task) -> uuid.UUID | None:
 
 async def _chain_people(session: AsyncSession, task: Task) -> list[uuid.UUID]:
     """Everyone in the task's chain: creator, every delegator, every executor, the group leader."""
-    chain = await _assignments(session, task.id)
+    chain = await _assignments(session, task.id, CHAIN)
     leader = await _leader(session, task)
     ids = [task.creator_id, *(a.delegated_by for a in chain), *(a.assignee_user_id for a in chain)]
     if leader:
@@ -102,13 +105,13 @@ async def _delegators_of(session: AsyncSession, task: Task, assignee_id: uuid.UU
 
 async def _completion(session: AsyncSession, task: Task, actor: User | None) -> list[Recipient]:
     """The whole chain, each with the message for their role (spec §8)."""
-    chain = await _assignments(session, task.id)
+    chain = await _assignments(session, task.id, CHAIN)
     leader = await _leader(session, task)
     delegated_to: dict[uuid.UUID, list[uuid.UUID]] = defaultdict(list)
     for a in chain:
-        if a.assignee_user_id != a.delegated_by:
+        if a.assignee_user_id != a.delegated_by and a.assignee_user_id not in delegated_to[a.delegated_by]:
             delegated_to[a.delegated_by].append(a.assignee_user_id)
-    executors = {a.assignee_user_id for a in chain}
+    executors = {a.assignee_user_id for a in chain if a.status in LIVE}
     people = await _chain_people(session, task)
     users = await _users(session, set(people))
     by = f" de {first_name(actor.name)}" if actor else ""
