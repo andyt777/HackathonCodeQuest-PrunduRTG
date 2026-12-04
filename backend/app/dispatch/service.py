@@ -106,7 +106,8 @@ async def _approval_rates(session: AsyncSession, user_ids: list[uuid.UUID]) -> d
     return {uid: (first / total if total else None) for uid, total, first in rows.all()}
 
 
-async def rank(session: AsyncSession, task: Task, actor: User) -> Ranking:
+async def rank(session: AsyncSession, task: Task, actor: User, category_name: str | None = None) -> Ranking:
+    """category_name: preview the ranking for a would-be subtask of another category."""
     w = weights()
     pool = await candidate_pool(session, task, actor)
     received = await received_by(session, task)
@@ -129,7 +130,10 @@ async def rank(session: AsyncSession, task: Task, actor: User) -> Ranking:
     rates = await _approval_rates(session, ids)
     levels = await levels_for(session, ids)
     labels = await labels_for(session, ids)
-    category = await session.get(Skill, task.category_skill_id) if task.category_skill_id else None
+    if category_name:
+        category = await session.scalar(select(Skill).where(Skill.name == category_name))
+    else:
+        category = await session.get(Skill, task.category_skill_id) if task.category_skill_id else None
     holders = set(
         await session.scalars(
             select(TaskKeyEnvelope.user_id).where(

@@ -50,12 +50,15 @@ async def _delegatable(session: AsyncSession, principal: Principal, task_id: uui
 
 @router.get("/tasks/{task_id}/delegation-candidates")
 async def delegation_candidates(
-    task_id: uuid.UUID, principal: Principal = Depends(get_principal), session: AsyncSession = Depends(get_session)
+    task_id: uuid.UUID,
+    category: str | None = None,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
     """Deterministic ranking (spec §7): top candidates with the score broken down, plus who was
     filtered out and why."""
     task = await _delegatable(session, principal, task_id)
-    return (await rank(session, task, principal.user)).as_dict()
+    return (await rank(session, task, principal.user, category)).as_dict()
 
 
 @router.post("/dispatch/letters")
