@@ -15,6 +15,13 @@ type Row = { title: string; description: string; assigneeId: string; deadline: D
 
 const emptyRow = (): Row => ({ title: '', description: '', assigneeId: '', deadline: '3d' });
 
+/** A subtask never outlives its parent: no deadline or a later one becomes the parent's deadline. */
+function clampDeadline(chosen: string | null, parentDeadline: string | null): string | null {
+  if (!parentDeadline) return chosen;
+  if (!chosen || new Date(chosen) > new Date(parentDeadline)) return parentDeadline;
+  return chosen;
+}
+
 /** The leader splits a task into subtasks. Each one gets its own key, wrapped only for the
  *  leader and that subtask's executor – the circle stays as small as possible. */
 export default function SplitScreen() {
@@ -39,8 +46,15 @@ export default function SplitScreen() {
   const assignees = useMemo(
     () =>
       (group?.members ?? [])
-        .filter((m) => m.status === 'active' && parent && CLEARANCE_RANK[m.clearance] >= CLEARANCE_RANK[parent.classification])
-        .map((m) => ({ value: m.user_id, label: m.user_id === userId ? `${m.name} (eu)` : m.name })),
+        // The leader reviews subtasks, so is never their executor (separation of duties).
+        .filter(
+          (m) =>
+            m.status === 'active' &&
+            m.user_id !== userId &&
+            parent &&
+            CLEARANCE_RANK[m.clearance] >= CLEARANCE_RANK[parent.classification],
+        )
+        .map((m) => ({ value: m.user_id, label: m.type === 'agent' ? `${m.name} (agent)` : m.name })),
     [group, parent, userId],
   );
 
@@ -63,17 +77,18 @@ export default function SplitScreen() {
     setBusy(true);
     setError(null);
     try {
-      for (const r of rows) {
-        const recipients = [selfRecipient(identity, userId)];
-        if (r.assigneeId !== userId) recipients.push(await fetchRecipient(r.assigneeId));
+      for (const r of [...rows]) {
+        const recipients = [selfRecipient(identity, userId), await fetchRecipient(r.assigneeId)];
         const payload = encryptNewTask(userId, recipients, {
           title: r.title.trim(),
           description: r.description.trim(),
           classification: parent.classification,
           priority: parent.priority,
-          deadline: presetToDate(r.deadline) ?? parent.deadline,
+          deadline: clampDeadline(presetToDate(r.deadline), parent.deadline),
         });
         await api(`/tasks/${parent.id}/subtasks`, { method: 'POST', body: { ...payload, assignee_id: r.assigneeId } });
+        // Created: drop the row so a retry after a later failure cannot create it twice.
+        setRows((rs) => rs.filter((x) => x !== r));
       }
       router.back();
     } catch (e) {

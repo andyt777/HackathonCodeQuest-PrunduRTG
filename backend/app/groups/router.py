@@ -148,6 +148,10 @@ async def add_member(
     user = await session.get(User, body.user_id)
     if user is None or user.status != "active":
         raise AppError(422, "invalid_member", "Utilizatorul nu există sau nu este activ.")
+    # A leader may only recruit ordinary members or agents – never a manager or another leader
+    # (membership gives the leader power over that person's devices).
+    if principal.user.role != "manager" and user.role not in ("member", "agent"):
+        raise AppError(403, "forbidden", "Liderul poate adăuga doar membri sau agenți.")
     if await session.get(GroupMember, (group.id, user.id)) is not None:
         raise Conflict("already_member", "Utilizatorul este deja membru al grupului.")
     session.add(GroupMember(group_id=group.id, user_id=user.id, role_in_group="member"))

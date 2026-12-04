@@ -26,7 +26,7 @@ async def setup_team(client: AsyncClient) -> dict:
 
 async def create_group_task(client: AsyncClient, team: dict, **overrides) -> dict:
     body = task_body(team["maria"]["user_id"], team["ana"]["user_id"], group_id=team["group"]["id"],
-                     deadline=DEADLINE, **overrides)
+                     **{"deadline": DEADLINE, **overrides})
     resp = await client.post("/tasks", json=body, headers=team["maria"]["headers"])
     assert resp.status_code == 201, resp.text
     return resp.json()

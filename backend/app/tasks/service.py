@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit import service as audit
@@ -17,6 +18,8 @@ from app.tasks.schemas import EnvelopeIn, StatusChange, SubtaskCreate, TaskCreat
 from app.users.models import User
 
 FINAL = ("finalizat", "anulat")
+# A task can be split while its work has not ended or been refused/sent for review.
+SPLITTABLE = ("nou", "acceptat", "in_lucru")
 ACTIVE_ASSIGNMENT = ("pending", "accepted")
 
 # (from, to) -> authorization action. Anything not listed is an illegal transition.
@@ -96,7 +99,8 @@ async def allowed_actions(session: AsyncSession, task: Task, user: User) -> list
         if src == task.status and authorize(user, action, resource) is Decision.ALLOW
     ]
     if (
-        task.status not in FINAL
+        task.status in SPLITTABLE
+        and task.parent_id is None
         and task.group_id is not None
         and authorize(user, "task.create_subtask", resource) is Decision.ALLOW
     ):
@@ -144,6 +148,15 @@ async def _ensure_new_id(session: AsyncSession, task_id: uuid.UUID) -> None:
         raise Conflict("task_exists", "Există deja un task cu acest identificator.")
 
 
+async def _flush_new_task(session: AsyncSession) -> None:
+    """Two concurrent creations with the same client-generated id: the loser gets 409, not 500."""
+    try:
+        await session.flush()
+    except IntegrityError:
+        await session.rollback()
+        raise Conflict("task_exists", "Există deja un task cu acest identificator.") from None
+
+
 async def create_task(session: AsyncSession, principal: Principal, body: TaskCreate) -> Task:
     user = principal.user
     group = await session.get(Group, body.group_id) if body.group_id else None
@@ -167,7 +180,7 @@ async def create_task(session: AsyncSession, principal: Principal, body: TaskCre
         encrypted_description=body.description,
     )
     session.add(task)
-    await session.flush()
+    await _flush_new_task(session)
     _store_envelopes(session, task.id, body.envelopes, user.id)
     session.add(
         TaskAssignment(
@@ -188,15 +201,20 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
     user = principal.user
     facts = await task_facts(session, parent, user.id)
     await require(session, principal, "task.create_subtask", facts.resource(parent))
-    if parent.status in FINAL:
-        raise AppError(422, "parent_closed", "Taskul principal este deja închis.")
+    if parent.status not in SPLITTABLE:
+        raise AppError(422, "parent_not_splittable", "Taskul principal nu mai poate fi împărțit în starea actuală.")
     if parent.parent_id is not None:
         raise AppError(422, "nested_subtask", "Un subtask nu poate fi împărțit mai departe.")
     if parent.deadline and (body.deadline is None or body.deadline > parent.deadline):
         raise AppError(422, "deadline_after_parent", "Termenul subtaskului nu poate depăși termenul taskului principal.")
     if CLASSIFICATION_RANK[body.classification] < CLASSIFICATION_RANK[parent.classification]:
         raise AppError(422, "classification_below_parent", "Un subtask nu poate avea un nivel mai mic decât taskul principal.")
-    assert parent.group_id is not None
+    if parent.group_id is None:
+        raise AppError(422, "no_group", "Doar taskurile unui grup se împart în subtaskuri.")
+    # Separation of duties: the leader reviews subtasks, so cannot be their executor too
+    # (otherwise they could approve their own work and auto-close the manager's task).
+    if body.assignee_id == user.id:
+        raise AppError(422, "assignee_is_leader", "Liderul nu își poate atribui singur un subtask.")
     if await session.get(GroupMember, (parent.group_id, body.assignee_id)) is None:
         raise AppError(422, "assignee_not_in_group", "Executantul trebuie să fie membru al grupului.")
     await _ensure_new_id(session, body.id)
@@ -208,7 +226,7 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
         encrypted_title=body.title, encrypted_description=body.description,
     )
     session.add(sub)
-    await session.flush()
+    await _flush_new_task(session)
     _store_envelopes(session, sub.id, body.envelopes, user.id)
     session.add(TaskAssignment(task_id=sub.id, assignee_user_id=body.assignee_id, delegated_by=user.id))
     await audit.record(
@@ -223,6 +241,9 @@ async def create_subtask(session: AsyncSession, principal: Principal, parent: Ta
 # --- State machine -------------------------------------------------------------------------------
 
 async def change_status(session: AsyncSession, principal: Principal, task: Task, body: StatusChange) -> Task:
+    # Row lock: two concurrent transitions (e.g. approve vs cancel) are serialised, and the
+    # second one is re-validated against the state the first one produced.
+    await session.refresh(task, with_for_update=True)
     action = TRANSITIONS.get((task.status, body.status))
     if action is None:
         raise AppError(
@@ -261,10 +282,28 @@ async def change_status(session: AsyncSession, principal: Principal, task: Task,
         session, action=action, actor_id=principal.user.id, device_id=principal.device.id,
         resource_type="task", resource_id=task.id, payload={"from": previous, "to": body.status},
     )
-    if body.status == "finalizat" and task.parent_id is not None:
+    if body.status == "anulat":
+        await _cascade_cancel(session, task)
+    if body.status in FINAL and task.parent_id is not None:
         await _maybe_close_parent(session, task.parent_id)
     await session.commit()
     return task
+
+
+async def _cascade_cancel(session: AsyncSession, parent: Task) -> None:
+    """Cancelling a task cancels its still-open subtasks."""
+    children = (
+        await session.scalars(
+            select(Task).where(Task.parent_id == parent.id, Task.status.not_in(FINAL)).with_for_update()
+        )
+    ).all()
+    for child in children:
+        previous = child.status
+        child.status = "anulat"
+        await audit.record(
+            session, action="task.cascade_cancel", actor_type="system", resource_type="task",
+            resource_id=child.id, payload={"from": previous, "parent_id": str(parent.id)},
+        )
 
 
 async def _maybe_close_parent(session: AsyncSession, parent_id: uuid.UUID) -> None:

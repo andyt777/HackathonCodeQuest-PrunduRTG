@@ -152,7 +152,7 @@ async def list_tasks(
     elif view == "group":
         query = query.where(Task.group_id.in_(select(GroupMember.group_id).where(GroupMember.user_id == uid)))
     elif view == "overdue":
-        query = query.where(Task.deadline < datetime.now(UTC), Task.status.not_in(service.FINAL))
+        query = query.where(Task.deadline < datetime.now(UTC), Task.status.not_in((*service.FINAL, "refuzat")))
     tasks = (await session.scalars(query)).all()
     return [await _task_out(session, t, principal) for t in tasks]
 

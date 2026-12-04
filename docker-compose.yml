@@ -78,6 +78,8 @@ services:
         condition: service_healthy
     environment:
       <<: [*app-env, *owner-env]
+      # The suite checks the limit required by the spec, whatever the API is configured with.
+      RATE_LIMIT_AUTH: 5/minute
     command: ["pytest", "-q"]
 
   backup:

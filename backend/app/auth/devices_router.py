@@ -13,6 +13,7 @@ from app.core.db import get_session
 from app.core.deps import Principal, get_principal, require
 from app.core.errors import NotFound
 from app.groups.service import leads_user
+from app.users.models import User
 
 router = APIRouter(prefix="/devices", tags=["devices"])
 
@@ -59,7 +60,13 @@ async def revoke(
     device = await session.get(Device, device_id)
     if device is None:
         raise NotFound("Dispozitivul nu există.")
-    leads_owner = await leads_user(session, principal.user.id, device.user_id)
+    owner = await session.get(User, device.user_id)
+    # Leaders may revoke devices of ordinary members/agents of their groups only.
+    leads_owner = (
+        owner is not None
+        and owner.role in ("member", "agent")
+        and await leads_user(session, principal.user.id, device.user_id)
+    )
     await require(
         session, principal, "device.revoke",
         Resource("device", device.id, owner_id=device.user_id, attrs={"leads_owner": leads_owner}),
